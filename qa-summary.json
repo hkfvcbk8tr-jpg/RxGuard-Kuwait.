@@ -1,0 +1,242 @@
+{
+  "version": "0.5",
+  "date": "2026-11-28",
+  "type": "Synthetic regression, NOT clinical validation",
+  "catalog": 300,
+  "ingredientFormulationLabels": 184,
+  "groupLabels": 44,
+  "cases": 5000,
+  "passed": 5000,
+  "failed": 0,
+  "distinctInputCases": 5000,
+  "templates": 25,
+  "initialRun": {
+    "passed": 4980,
+    "failed": 20,
+    "reason": "Generator accidentally inserted duplicate metformin in expected no-rule cases; checker correctly alerted. Generator corrected."
+  },
+  "byTemplate": [
+    {
+      "expected": "statin",
+      "example": [
+        "Zocor",
+        "Klacid"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "statin",
+      "example": [
+        "Simvastatin",
+        "Lopid"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "statin",
+      "example": [
+        "Simvastatin",
+        "Sporanox"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "tiz",
+      "example": [
+        "Sirdalud",
+        "Cipro"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "tiz",
+      "example": [
+        "Tizanidine",
+        "Faverin"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "feb",
+      "example": [
+        "Adenuric",
+        "Imuran"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "feb",
+      "example": [
+        "Febuxostat",
+        "Mercaptopurine"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "dof",
+      "example": [
+        "Dofetilide",
+        "Bactrim"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "dof",
+      "example": [
+        "Dofetilide",
+        "Hydrochlorothiazide"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "lin",
+      "example": [
+        "Zyvox",
+        "Phenelzine"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "nitrate",
+      "example": [
+        "Sildenafil",
+        "Nitroglycerin"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "thiopurine",
+      "example": [
+        "Zyloric",
+        "Imuran"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "opioid",
+      "example": [
+        "Tramal",
+        "Valium"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "cef",
+      "example": [
+        "Rocephin",
+        "Calcium gluconate IV"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "g6high",
+      "example": [
+        "Dapsone"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "g6high",
+      "example": [
+        "Fasturtec"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "g6high",
+      "example": [
+        "Methylene blue"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "g6medium",
+      "example": [
+        "Macrobid"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "g6dose",
+      "example": [
+        "Primaquine"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "crohn",
+      "example": [
+        "Ponstan"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "child",
+      "example": [
+        "Tramal"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "duplicate",
+      "example": [
+        "Panadol Extra",
+        "Paracetamol"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "nsaid",
+      "example": [
+        "Brufen",
+        "Naproxen"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "none",
+      "example": [
+        "Metformin",
+        "Amlodipine"
+      ],
+      "passed": 200,
+      "total": 200
+    },
+    {
+      "expected": "unknown",
+      "example": [
+        "ZZZ unlisted fictional product"
+      ],
+      "passed": 200,
+      "total": 200
+    }
+  ],
+  "limitations": [
+    "No independent clinical gold standard; expected alerts based on curated rules, not all interactions.",
+    "Only rule presence/absence and parser behavior tested; doses and actual patient suitability not evaluated.",
+    "Brand and group labels are examples; local product verification and licensed comprehensive data still required."
+  ]
+}
