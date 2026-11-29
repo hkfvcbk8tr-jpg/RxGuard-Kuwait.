@@ -14,3 +14,5 @@ jobs:
         with:
           node-version: '22'
       - run: node tests/safety-regression.cjs
+
+      - run: node tests/official-references.cjs
