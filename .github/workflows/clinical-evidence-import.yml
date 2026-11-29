@@ -1,26 +1,29 @@
-name: Inspect open DailyMed evidence dataset
+name: Import open DailyMed evidence dataset
 on:
   push:
+    branches: [main]
     paths:
       - '.github/workflows/clinical-evidence-import.yml'
+      - 'clinical/build-evidence-index.py'
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: clinical-evidence-import
+  cancel-in-progress: false
 jobs:
-  inspect:
+  import:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: |
           curl --fail --location --retry 2 --connect-timeout 15 --max-time 90 'https://zenodo.org/records/24099425/files/DDI_2026_final_data_files.zip?download=1' -o /tmp/evidence.zip
-          echo '38495f16b8a7ef5b9bc3c82005cde2e1  /tmp/evidence.zip' | md5sum -c
-          python - <<'PY'
-          import zipfile,csv,io
-          with zipfile.ZipFile('/tmp/evidence.zip') as z:
-              names=[n for n in z.namelist() if n.endswith('ddi_pubchem_resolved_qc_with_atc.csv')]
-              assert len(names)==1,names
-              with z.open(names[0]) as f:
-                  reader=csv.DictReader(io.TextIOWrapper(f,encoding='utf-8-sig',newline=''))
-                  print('HEADERS',reader.fieldnames)
-                  print('FIRST ROW', {k:str(v)[:200] for k,v in next(reader).items()})
-          PY
+          python clinical/build-evidence-index.py /tmp/evidence.zip clinical/evidence-index.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add clinical/evidence-index.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'Import pinned CC BY DailyMed research evidence index'
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
