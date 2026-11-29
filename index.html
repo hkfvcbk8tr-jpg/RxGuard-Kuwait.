@@ -1408,6 +1408,7 @@ function compactChoiceParts(candidates,classes){
 function compactChoices(box,index,line,candidates,classes,sel){
  const choices=compactChoiceParts(candidates,classes);
  for(const c of choices.first)box.append(choiceButton(index,c.value,c.label));
+ if(window.rxguardRxNorm)window.rxguardRxNorm.render(box,line,namePart(line),catalog,id=>{if(typedSelects[index]===sel&&sel.value==="unknown")chooseVerifiedIngredient(index,id);});
  const more=el("details",undefined,"moreMedicine");more.append(el("summary","More options"));
  for(const c of choices.rest)more.append(choiceButton(index,c.value,c.label));
  appendIngredientSearch(more,index);
@@ -1609,4 +1610,4 @@ $("stockExport").onclick=()=>{const u=URL.createObjectURL(new Blob([JSON.stringi
 
 for(const id of ["pregnant","lactating"])$(id).value="unknown";updateHealthSummary();
 const showTools=new URLSearchParams(location.search).get("tools")==="1";if(showTools){for(const node of document.querySelectorAll(".toolsOnly"))node.hidden=false;}
-</script><script src="clinical/evidence-matcher.js" defer></script><script src="clinical/official-references.js" defer></script><script src="reporting/reporting-client.js" defer></script></body></html>
+</script><script src="clinical/rxnorm-matcher.js" defer></script><script src="clinical/evidence-matcher.js" defer></script><script src="clinical/official-references.js" defer></script><script src="reporting/reporting-client.js" defer></script></body></html>
