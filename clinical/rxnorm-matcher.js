@@ -9,7 +9,7 @@ function build(data){
  if(!Array.isArray(a)||a.length!==4||!/^\d+$/.test(a[0])||!["IN","PIN","MIN","BN","SCD","SBD","GPCK","BPCK"].includes(a[1])||typeof a[2]!=="string"||!Array.isArray(a[3])||byId.has(a[0]))throw Error("Invalid terminology record");
  byId.set(a[0],a);const k=norm(a[2]);if(!byName.has(k))byName.set(k,[]);byName.get(k).push(a);counts[a[1]]=(counts[a[1]]||0)+1;
  }
- for(const a of byId.values())for(const id of a[3])if(byId.get(id)?.[1]!=="IN")throw Error("Invalid ingredient relation");
+ for(const a of byId.values())for(const id of a[3])if(!["IN","PIN"].includes(byId.get(id)?.[1]))throw Error("Invalid ingredient relation");
  for(const [k,v] of Object.entries(counts))if(data.counts[k]!==v)throw Error("Count mismatch");
  return {byId,byName,counts,total:byId.size};
 }
@@ -21,7 +21,7 @@ function search(db,raw,base){
 }
 const synonyms={"acetaminophen":"paracetamol","rifampin":"rifampicin","epinephrine":"adrenaline","norepinephrine":"noradrenaline"};
 function options(row,catalog){
- if(!["IN","BN","MIN"].includes(row.type)||row.ingredients.length!==1)return [];
+ if(!["IN","BN"].includes(row.type)||row.ingredients.length!==1)return [];
  const n=norm(row.ingredients[0]),names=[n,synonyms[n]].filter(Boolean);
  const result=new Map();
  for(const d of catalog){if(d.localReference||!names.includes(norm(d.ingredient)))continue;const key=d.ingredient+"|"+d.group;if(!result.has(key)||norm(d.name)===norm(d.ingredient))result.set(key,d);}
