@@ -22,8 +22,12 @@ with zipfile.ZipFile(path) as z:
         if r[0] in concepts and concepts[r[0]]!=entry: raise ValueError("Conflicting normalized concept name")
         concepts[r[0]]=entry
     links=defaultdict(set)
+    rel_counts=Counter()
+    samples=[]
     for r in rows(z,"RXNREL.RRF"):
         if len(r)<16: raise ValueError("Unexpected REL schema")
+        rel_counts[(r[10],r[14],r[7])]+=1
+        if "202433" in (r[0],r[4]) and len(samples)<12: samples.append(r)
         if r[10]!="RXNORM" or r[14]!="N": continue
         a,b,rel=r[0],r[4],r[7] # relation direction RXCUI2 -> RXCUI1
         if a not in concepts or b not in concepts: continue
@@ -32,6 +36,7 @@ with zipfile.ZipFile(path) as z:
         if at=="BN" and bt=="IN" and rel=="has_tradename": links[a].add(b)
         if bt=="MIN" and at=="IN" and rel=="has_part": links[b].add(a)
         if at=="MIN" and bt=="IN" and rel=="part_of": links[a].add(b)
+    print("RELATION_DIAGNOSTICS",rel_counts.most_common(30),"TYLENOL_ROWS",samples)
 entries=sorted([[c,t,n,sorted(links[c])] for c,(t,n) in concepts.items()],key=lambda x:(x[2].casefold(),x[0]))
 counts=Counter(x[1] for x in entries)
 assert len(entries)>15000 and counts["IN"]>1000 and counts["BN"]>1000,(len(entries),counts)
