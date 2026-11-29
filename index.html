@@ -944,15 +944,16 @@ const norm=s=>s.trim().toLowerCase().replace(/\s+/g,' ');
 function prescriptionLines(raw){
  const entries=String(raw||"").split(/\r?\n|;|,(?!\d|\s*\d+(?:\.\d+)?\s*(?:ml|tablets?|tabs?|capsules?|caps?)\b)/i).map(x=>x.trim()).filter(Boolean);
  return entries.flatMap(line=>{
-  if(!/\s[+\/&]\s/.test(line)||line.includes("|"))return [line];
-  // Preserve a known combination product, and never split numeric ratios or dose units.
-  if(catalog.some(d=>[d.name,d.ingredient].some(n=>norm(line)===norm(n)||norm(line).startsWith(norm(n)+" "))&&/\s[+\/&]\s/.test(d.name+" "+d.ingredient)))return [line];
-  const pieces=line.split(/\s+[+\/&]\s+/);
-  if(pieces.length<2||pieces.some(s=>!/[a-z\u0600-\u06ff]/i.test(s)||/^(?:\d|ml\b|mg\b|mcg\b|day\b|units?\b|hr\b|hour\b)/i.test(s.trim())))return [line];
+  const x=norm(line);
+  if(!/\s(?:[+\/&]|and)\s/i.test(line)||line.includes("|"))return [line];
+  // Protect only the literal name of a recognized fixed combination, not any brand prefix.
+  if(catalog.some(d=>[d.name,d.ingredient].some(n=>/\s[+\/&]\s/.test(n)&&(x===norm(n)||x.startsWith(norm(n)+" ")&&!/\s(?:[+\/&]|and)\s/i.test(x.slice(norm(n).length))))))return [line];
+  const pieces=line.split(/\s+(?:[+\/&]|and)\s+/i);
+  if(pieces.length<2||pieces.some(s=>!/[a-z\u0600-\u06ff]/i.test(s)||/^(?:\d|ml\b|mg\b|mcg\b|day\b|units?\b|hr\b|hour\b|night\b|evening\b|morning\b|bedtime\b|with\b|without\b)/i.test(s.trim())))return [line];
   return pieces;
  });
 }
-function candidateFor(line){let x=norm(line).replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '');const ranked=catalog.flatMap(d=>[d.name,d.ingredient].filter(n=>{const a=norm(n);return x===a||x.startsWith(a+' ')||x.startsWith(a+'|')||x.startsWith(a+':')||x.startsWith(a+'(')}).map(n=>({d,n:norm(n)})));if(!ranked.length)return [];const longest=Math.max(...ranked.map(r=>r.n.length));const candidates=[...new Map(ranked.filter(r=>r.n.length===longest).map(r=>[r.d.id,r.d])).values()];const byClinical=new Map();for(const d of candidates){const key=d.ingredient+'|'+d.group;if(!byClinical.has(key)||norm(d.name)===x||x.startsWith(norm(d.name)+' '))byClinical.set(key,d)}return [...byClinical.values()];}
+function candidateFor(line){let x=norm(line).replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '');const ranked=catalog.flatMap(d=>[d.name,d.ingredient].filter(n=>{const a=norm(n);return x===a||x.startsWith(a+' ')||x.startsWith(a+'|')||x.startsWith(a+':')||x.startsWith(a+'(')}).map(n=>({d,n:norm(n)})));if(!ranked.length)return [];const longest=Math.max(...ranked.map(r=>r.n.length));const candidates=[...new Map(ranked.filter(r=>r.n.length===longest).map(r=>[r.d.id,r.d])).values()];const literal=candidates.filter(d=>x===norm(d.name)||x.startsWith(norm(d.name)+" ")||x.startsWith(norm(d.name)+"("));if(literal.length===1&&candidates.every(d=>d.ingredient===literal[0].ingredient))return literal;const byClinical=new Map();for(const d of candidates){const key=d.ingredient+'|'+d.group;if(!byClinical.has(key)||norm(d.name)===x||x.startsWith(norm(d.name)+' '))byClinical.set(key,d)}return [...byClinical.values()];}
 
 function spellKey(s){return String(s||"").normalize("NFKD").toLowerCase().replace(/[\u064b-\u065f\u0670]/g,"").replace(/[أإآ]/g,"ا").replace(/ى/g,"ي").replace(/[^a-z0-9\u0600-\u06ff]+/g,"");}
 function editDistance(a,b){const d=Array.from({length:a.length+1},()=>Array(b.length+1).fill(0));for(let i=0;i<=a.length;i++)d[i][0]=i;for(let j=0;j<=b.length;j++)d[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++){d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1);}return d[a.length][b.length];}
@@ -1006,6 +1007,7 @@ function safeProductSuffix(line,items){
  if(!keys.length)return false;
  let tail=x.slice(keys[0].length).trim();
  if(!tail)return true;
+ if(/(?:^|[\s(])(?:xr|xl|er|sr|cr|mr|ir|dr|retard|gits|forte|plus|extra|advance|duo|es|mix|junior|jr|comp|combo|extended.release|sustained.release|modified.release|controlled.release|immediate.release)(?=$|[\s)])/i.test(tail))return false;
  // Allow standard directions, dosage forms and strength, not a new product/variant word.
  if(/^(?:\(?\s*(?:xr|xl|er|sr|cr|mr|ir|dr|retard|gits|forte|plus|extra|advance|duo|es|mix|junior|jr|comp|combo|extended.release|sustained.release|modified.release|controlled.release|immediate.release)\b)/i.test(tail))return false;
  if(/^(?:\d+(?:[.,]\d+)?\s*(?:mg|mcg|ug|g|ml|iu|u\b|units?|%|ملغ|ملجم|مجم|مل)\b|\d+(?:[.,]\d+)?\s*%|(?:once|twice|thrice|daily|weekly|bid|tid|qid|prn|every|at night|as needed|oral|po|iv|im|sc|subcutaneous|inhaler|inhalation|tablet|tablets|capsule|capsules|syrup|suspension|solution|injection|ampoule|ampoules|vial|pen|kwikpen|flexpen|prefilled|suppository|drops)\b)/i.test(tail))return true;
