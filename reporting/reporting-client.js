@@ -7,11 +7,11 @@
   const s=String(v||'').normalize('NFKC').trim().replace(/\s+/g,' ');
   return s.length>=2&&s.length<=60&&/^[\p{L}][\p{L}\p{M} .'-]*$/u.test(s)&&!/\b(?:patient|name|phone|mobile|civil|id|address|dob|mrn|hospital|email)\b|المريض|اسم المريض|المدني|هاتف|عنوان/i.test(s)?s:'';
  }
- const parent=document.querySelector('#previewRx')?.parentElement;if(!parent)return;
- const note=document.createElement('div');note.style.cssText='font-size:12px;color:inherit;margin:6px 0 12px;line-height:1.4';
- note.textContent='Anonymous check counts and unrecognized medicine-name candidates are recorded for improvement. Enter fictional medicine examples only; never enter patient identifiers. No full prescriptions or patient profiles are sent.';
+ const parent=document.querySelector('#reportingFooter');if(!parent)return;
+ const note=document.createElement('div');note.className='rx-report-note';note.style.cssText='font-size:12px;color:inherit;margin:6px 0 12px;line-height:1.4';
+ note.textContent='Anonymous check counts and unknown medicine-name candidates are recorded. Fictional data only; never enter patient identifiers.';
  const link=document.createElement('a');link.href=endpoint;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Report an Issue / Feedback';link.style.cssText='display:inline-block;margin-top:6px;text-decoration:underline';
- note.append(link);parent.insertAdjacentElement('afterend',note);
+ note.append(link);parent.append(note);
  window.rxguardRecordCheck=function(all,alerts){
   try{
    if(!Array.isArray(all)||!all.length)return;
