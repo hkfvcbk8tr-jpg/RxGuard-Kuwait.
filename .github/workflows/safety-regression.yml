@@ -19,3 +19,4 @@ jobs:
 
       - run: node tests/evidence-matcher.cjs
       - run: node tests/rxnorm-matcher.cjs
+      - run: node tests/latest-refinements.cjs
