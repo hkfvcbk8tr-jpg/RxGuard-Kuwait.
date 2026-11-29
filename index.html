@@ -1006,32 +1006,44 @@ function sample(names,age,conditions){resetLive();$('currentText').value='';$('r
 $('sample').onclick=()=>sample(['Zocor','Klacid','Brufen','Voltaren (oral)'],35,false);$('sample2').onclick=()=>sample(['Brufen','Dapsone','Nitrofurantoin'],40,true);$('sample3').onclick=()=>sample(['OTC cough/cold product containing decongestant or antihistamine','Panadol Advance','Paracetamol'],1,false);$('clear').onclick=()=>{$('recheckNotice').hidden=true;meds=[];resetLive();$('currentText').value='';$('rxText').value='';typedRows=[];typedSelects=[];typedSignature='';$('rxPreview').replaceChildren();$('rxStatus').textContent='Press Check prescription to begin.';for(const id of ['g6pd','crohn','htn','diabetes','ckd','hf','asthma'])$(id).checked=false;for(const id of ['age','weight','search','egfr','allergy','weeks'])$(id).value='';$('unit').value='years';$('role').selectedIndex=0;resetExtra();search();render();invalidate()};
 
 const norm=s=>s.trim().toLowerCase().replace(/\s+/g,' ');
+function compactComboKey(s){return norm(s).replace(/\s*[+/&]\s*/g,"+");}
+function compactComboMatch(line){
+ const key=compactComboKey(line),hits=[];
+ for(const d of catalog)for(const n of [d.name,d.ingredient]){
+  if(!/[+/&]/.test(n))continue;
+  const k=compactComboKey(n);
+  if(key===k||key.startsWith(k+" ")){
+   const tail=key.slice(k.length).trim();
+   if(!tail||(/^\d+(?:\.\d+)?\s*(?:mg|mcg)?\s*\+\s*\d+(?:\.\d+)?\s*(?:mg|mcg)$/i.test(tail))||safeProductSuffix(n+" "+tail,[d])&&!/\+\s*[a-z\u0600-\u06ff]/i.test(tail))hits.push({d,k,n});
+  }
+ }
+ if(!hits.length)return null;
+ const longest=Math.max(...hits.map(x=>x.k.length)),best=hits.filter(x=>x.k.length===longest);
+ if(new Set(best.map(x=>x.d.ingredient+"|"+x.d.group)).size!==1)return null;
+ return best.find(x=>compactComboKey(x.d.name)===x.k)?.d||best[0].d;
+}
 function prescriptionLines(raw){
  const entries=String(raw||"").split(/\r?\n|;|,(?!\d|\s*\d+(?:\.\d+)?\s*(?:ml|tablets?|tabs?|capsules?|caps?)\b)/i).map(x=>x.trim()).filter(Boolean);
  return entries.flatMap(line=>{
-  const x=norm(line);
-  if(line.includes("|"))return [line];
-  // Compact separators are common at the counter. Only split when every segment
-  // has an identifiable drug name (or explicit route/form choices), never a dose ratio.
-  if(/[+/&]/.test(line)){
-   if(/^(?:amoxicillin\s*[+/&]\s*clavulanic acid|budesonide\s*[+/&]\s*formoterol|salbutamol\s*[+/&]\s*ipratropium|(?:panadol|paracetamol)\s*\+\s*caffeine)(?=$|\s)/i.test(line))return [line];
-   const canonical=t=>norm(t).replace(/\s*([+/&])\s*/g,"$1");
-   const compact=canonical(line);
-   const combo=catalog.find(d=>[d.name,d.ingredient].some(n=>/[+/&]/.test(n)&&compact===canonical(n)));
-   if(combo)return [line];
-   const protectedCombo=catalog.some(d=>[d.name,d.ingredient].some(n=>/[+/&]/.test(n)&&compact.startsWith(canonical(n)+" ")));
-   if(!protectedCombo){
-    const pieces=line.split(/\s*[+/&]\s*/).map(t=>t.trim());
-    if(pieces.length>=3&&pieces.every(t=>/^[a-z\u0600-\u06ff]/i.test(t)&&! /^(?:day|night|hour|hr|mg|ml|mcg|units?|tablet|capsule|oral|iv|im|sc|prn|bid|tid|qid)\b/i.test(t))&&pieces.filter(t=>{const m=prescriptionMatches(t);return !m.fuzzy&&m.items.length===1;}).length>=2)return pieces;
-    if(pieces.length>1&&pieces.every(t=>/^[a-z\u0600-\u06ff]/i.test(t)&&! /^(?:day|night|hour|hr|mg|ml|mcg|units?|tablet|capsule|oral|iv|im|sc|prn|bid|tid|qid)\b/i.test(t)&&(()=>{const m=prescriptionMatches(t);return m.items.length>0&&(!m.fuzzy||candidateFor(t).length>0||/^ketoconazole\b/i.test(t));})()))return pieces;
+  if(line.includes("|")||!(/[+/&]|\s+and\s+/i.test(line)))return [line];
+  const parts=line.split(/\s*[+/&]\s*(?=[a-z\u0600-\u06ff])|\s+and\s+(?=[a-z\u0600-\u06ff])/i);
+  if(parts.length<2||parts.some(t=>/^(?:day|night|hour|hr|week|month|mg|ml|mcg|g|iu|units?|tablets?|tabs?|capsules?|caps?|oral|po|iv|im|sc|prn|bid|tid|qid|morning|evening|bedtime|with|without)\b/i.test(t.trim())))return [line];
+  const rows=[];
+  for(let i=0;i<parts.length;){
+   let merged=null;
+   for(let j=parts.length;j>i+1;j--){
+    const candidate=parts.slice(i,j).join(" + ");
+    const match=prescriptionMatches(candidate);
+    const fixedAlias=/^(?:amoxicillin\s*\+\s*clavulanic acid|budesonide\s*\+\s*formoterol|salbutamol\s*\+\s*ipratropium|(?:panadol|paracetamol)\s*\+\s*caffeine)(?=$|\s)/i.test(candidate)&&j===i+2;
+    if(!match.fuzzy&&match.items.length===1&&components(match.items[0]).length>1&&(fixedAlias||compactComboMatch(candidate))){merged={j,candidate};break;}
    }
+   if(merged){rows.push(merged.candidate);i=merged.j;}else{rows.push(parts[i].trim());i++;}
   }
-  if(!/\s(?:[+\/&]|and)\s/i.test(line))return [line];
-  // Protect only the literal name of a recognized fixed combination, not any brand prefix.
-  if(catalog.some(d=>[d.name,d.ingredient].some(n=>/\s[+\/&]\s/.test(n)&&(x===norm(n)||x.startsWith(norm(n)+" ")&&!/\s(?:[+\/&]|and)\s/i.test(x.slice(norm(n).length))))))return [line];
-  const pieces=line.split(/\s+(?:[+\/&]|and)\s+/i);
-  if(pieces.length<2||pieces.some(s=>!/[a-z\u0600-\u06ff]/i.test(s)||/^(?:\d|ml\b|mg\b|mcg\b|day\b|units?\b|hr\b|hour\b|night\b|evening\b|morning\b|bedtime\b|with\b|without\b)/i.test(s.trim())))return [line];
-  return pieces;
+  if(rows.length===1)return [line];
+  const identified=rows.filter(t=>{const m=prescriptionMatches(t);return !m.fuzzy&&m.items.length===1||m.items.length>0&&(/^gaviscon\b|^ketoconazole\b|^chloramphenicol\b/i.test(t)||candidateFor(t).length>0);});
+  if(identified.length&&rows.every(t=>/^[a-z\u0600-\u06ff]/i.test(t)))return rows;
+  if(/\s(?:[+/&]|and)\s/i.test(line)&&rows.every(t=>/^[a-z\u0600-\u06ff]/i.test(t)))return rows;
+  return [line];
  });
 }
 function candidateFor(line){let x=norm(line).replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '');const ranked=catalog.flatMap(d=>[d.name,d.ingredient].filter(n=>{const a=norm(n);return x===a||x.startsWith(a+' ')||x.startsWith(a+'|')||x.startsWith(a+':')||x.startsWith(a+'(')}).map(n=>({d,n:norm(n)})));if(!ranked.length)return [];const longest=Math.max(...ranked.map(r=>r.n.length));const candidates=[...new Map(ranked.filter(r=>r.n.length===longest).map(r=>[r.d.id,r.d])).values()];const literal=candidates.filter(d=>x===norm(d.name)||x.startsWith(norm(d.name)+" ")||x.startsWith(norm(d.name)+"("));if(literal.length===1&&candidates.every(d=>d.ingredient===literal[0].ingredient))return literal;const byClinical=new Map();for(const d of candidates){const key=d.ingredient+'|'+d.group;if(!byClinical.has(key)||norm(d.name)===x||x.startsWith(norm(d.name)+' '))byClinical.set(key,d)}return [...byClinical.values()];}
@@ -1095,6 +1107,7 @@ function safeProductSuffix(line,items){
  return false;
 }
 function prescriptionMatches(line){line=aliasArabic(String(line).split("|")[0].trim());
+ const compactKnown=compactComboMatch(line);if(compactKnown)return {items:[compactKnown],fuzzy:!!compactKnown.localReference};
  const comboAliases=[[/^amoxicillin\s*[+/&]\s*clavulanic acid(?=$|\s)/i,"Amoxicillin + Clavulanic acid"],[/^budesonide\s*[+/&]\s*formoterol(?=$|\s)/i,"Budesonide + Formoterol"],[/^salbutamol\s*[+/&]\s*ipratropium(?=$|\s)/i,"Salbutamol + Ipratropium"],[/^panadol\s*\+\s*caffeine(?=$|\s)/i,"Panadol Extra"],[/^paracetamol\s*[+/&]\s*caffeine(?=$|\s)/i,"Paracetamol + Caffeine"]];
  for(const [pattern,name] of comboAliases){if(pattern.test(line)){const d=catalog.find(x=>x.name===name);const suffix=line.replace(pattern,"").trim();if(d&&(!suffix||safeProductSuffix(name+" "+suffix,[d])||/^\d+(?:\.\d+)?\s*(?:mg|mcg)?\s*\/\s*\d+(?:\.\d+)?\s*(?:mg|mcg)\s*$/i.test(suffix)))return {items:[d],fuzzy:false};}}
  if(/^gaviscon(?:\s|$)/i.test(line)){
