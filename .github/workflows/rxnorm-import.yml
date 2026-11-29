@@ -1,0 +1,23 @@
+name: Import public RxNorm terminology
+on:
+  push:
+    paths:
+      - 'clinical/build-rxnorm-index.py'
+      - '.github/workflows/rxnorm-import.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl --fail --location --retry 2 --max-time 90 'https://download.nlm.nih.gov/rxnorm/RxNorm_full_prescribe_11022026.zip' -o /tmp/rxnorm.zip
+          python3 clinical/build-rxnorm-index.py /tmp/rxnorm.zip clinical/rxnorm-index.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add clinical/rxnorm-index.json
+          git diff --cached --quiet || git commit -m "Import verified NLM RxNorm prescribable terminology 2026-11-02"
+          git push
