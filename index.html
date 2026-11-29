@@ -975,6 +975,9 @@ function releaseFormMatch(line){
  const kind=marks.map(x=>/^(xr|xl|er|gits|extended)/.test(x)?"ER":/^(ir|immediate)/.test(x)?"IR":/^(sr|sustained)/.test(x)?"SR":"OTHER");
  const unresolved=()=>({items:[],fuzzy:true});if(new Set(kind).size!==1)return unresolved();
  const base=m[1].toLowerCase(),k=kind[0];let name=null;
+ if((base==="wellbutrin"||base==="bupropion")&&k==="ER"&&!marks.every(x=>x==="xl"))return {items:catalog.filter(d=>d.name===(base==="wellbutrin"?"Wellbutrin XL":"Bupropion XL")||d.name===(base==="wellbutrin"?"Wellbutrin SR":"Bupropion SR")),fuzzy:true};
+ if((base==="adalat"||base==="procardia")&&k==="ER")return {items:catalog.filter(d=>d.name==="Nifedipine XL"),fuzzy:true};
+
  if(base==="metformin")name=k==="ER"?"Metformin XR":k==="IR"?"Metformin IR":null;
  if(base==="glucophage")name=k==="ER"?"Glucophage XR":k==="IR"?"Metformin IR":null;
  if(base==="wellbutrin")name=k==="ER"?"Wellbutrin XL":k==="SR"?"Wellbutrin SR":k==="IR"?"Bupropion IR":null;
