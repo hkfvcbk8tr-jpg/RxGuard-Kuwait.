@@ -699,7 +699,7 @@ function classSafetyReview2(meds,p){
  if(sed(a)&&sed(b))pair("cl2-sed","Additive CNS depression","Sedative-hypnotic combination may increase sedation, falls and respiratory depression. Verify intended regimen.",classRefs2.lookup("zolpidem"));
  if(dpp(a)&&dpp(b))pair("cl2-dpp","Duplicate therapeutic class","Two DPP-4 inhibitors: verify intended therapy; routine combination is not recommended.",shiftRefs.ada);
  if(either(su,beta))pair("cl2-su-beta","Hypoglycemia recognition","Beta blockade may mask some hypoglycemia symptoms; review glucose monitoring.",classRefs2.lookup("propranolol"));
- if(anticoag(a)&&anticoag(b)){const oralDual=[a,b].every(d=>components(d).some(x=>["Warfarin","Apixaban","Rivaroxaban","Dabigatran","Edoxaban"].includes(x)));pair("cl2-anticoag","Anticoagulant overlap","Increased bleeding risk. Some overlaps are intentional during supervised transitions or bridging; verify indication, timing and plan urgently before dispensing.",oralDual?["DailyMed • ELIQUIS prescribing information","https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=e9481622-7cc6-418a-acb6-c5450daae9b0"]:classRefs2.lookup("warfarin"),oralDual?"severe":"caution");}
+ if(anticoag(a)&&anticoag(b)){const oralDual=[a,b].every(d=>components(d).some(x=>["Warfarin","Apixaban","Rivaroxaban","Dabigatran","Edoxaban"].includes(x)));pair("cl2-anticoag","Anticoagulant overlap","Increased bleeding risk. Some overlaps are intentional during supervised transitions or bridging; verify indication, timing and plan urgently before dispensing.",oralDual&&[a,b].some(d=>components(d).includes("Apixaban"))?["DailyMed • ELIQUIS prescribing information","https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=e9481622-7cc6-418a-acb6-c5450daae9b0"]:classRefs2.lookup("warfarin"),oralDual?"severe":"caution");}
  if(either(one("Digoxin"),loop))pair("cl2-dig-loop","Electrolyte-related digoxin toxicity","Loop diuretics may lower potassium and magnesium, increasing susceptibility to digoxin toxicity; review electrolytes and kidney function.",classRefs2.lookup("digoxin"));
  if(m("Digoxin",["Spironolactone"]))pair("cl2-dig-sp","Digoxin monitoring","May alter digoxin exposure or interfere with certain digoxin assays. Verify assay, renal function and clinical monitoring.",classRefs2.lookup("spironolactone"));
  if(either(one("Flecainide"),ssriStrong))pair("cl2-flec","Flecainide exposure","Strong CYP2D6 inhibition may raise flecainide exposure; urgent specialist review and ECG monitoring.",classRefs2.lookup("flecainide"),"severe");
@@ -834,12 +834,13 @@ function usabilitySafetyReview(meds,p){
 // Presentation-only reduction: preserve raw rule outputs, strongest severity and all distinct affected pairs.
 function reduceDisplayAlerts(alerts){
  const specific=new Set(alerts.filter(a=>a.id==="fr-war-mico").map(a=>a.title));
+ const urgentOverlap=new Set(alerts.filter(a=>a.id==="cl2-anticoag"&&a.level==="severe").map(a=>a.title));
  const exactAllergy=alerts.filter(a=>a.id==="allergy-match"&&a.level==="severe"&&a.risk.startsWith("Reported allergy matches an active ingredient."));
  const redundant=a=>a.id==="cl2-pen-allergy"&&exactAllergy.some(x=>x.title.startsWith(a.title+" / ")&&/\b(?:amoxicillin|penicillin)\b/i.test(x.title.slice(a.title.length+3)));
 
  const map=new Map();
  for(const a of alerts){
- if(a.id==="cs-war-inr"&&specific.has(a.title)||redundant(a))continue;
+ if(a.id==="cs-war-inr"&&specific.has(a.title)||a.id==="apixaban-bleeding"&&urgentOverlap.has(a.title)||redundant(a))continue;
  const key=JSON.stringify([a.id,a.kind,a.risk,a.level,a.ref||null]);
  const prev=map.get(key);
  if(!prev){map.set(key,{...a,affectedTitles:[a.title]});continue;}
@@ -1161,7 +1162,7 @@ function renderPendingChoices(out){
 function groupAlerts(alerts){
  const map=new Map();
  for(const a of alerts){const key=a.title;let g=map.get(key);if(!g){g={title:key,level:"caution",items:[]};map.set(key,g);}g.items.push(a);if(a.level==="severe")g.level="severe";}
- return [...map.values()].sort((a,b)=>Number(b.level==="severe")-Number(a.level==="severe"));
+ return [...map.values()].map(g=>({...g,items:g.items.slice().sort((a,b)=>Number(b.level==="severe")-Number(a.level==="severe"))})).sort((a,b)=>Number(b.level==="severe")-Number(a.level==="severe"));
 }
 function allergyGap(value,none){return !String(value||"").trim()&&!none;}
 function alertGroupCard(g){
