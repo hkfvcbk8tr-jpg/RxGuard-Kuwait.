@@ -43,23 +43,35 @@ function load(fetcher=fetch){
  if(!pending)pending=(async()=>{const r=await fetcher("clinical/evidence-index.json",{credentials:"omit"});if(!r.ok)throw Error("HTTP "+r.status);return validate(await r.json());})().catch(e=>{pending=null;throw e;});
  return pending;
 }
-function render(out,all){
+function pairKey(s){const p=String(s||"").split(" + ");return p.length===2?p.map(norm).sort().join("|"):null;}
+function withLocalCoverage(hits,alerts=[]){
+ const known=new Set(alerts.flatMap(a=>[a.title,...(a.affectedTitles||[])]).map(pairKey).filter(Boolean));
+ return hits.map(h=>({...h,localMatch:h.products.some(p=>known.has(pairKey(p)))})).sort((a,b)=>Number(a.localMatch)-Number(b.localMatch)||a.key.localeCompare(b.key));
+}
+function render(out,all,alerts=[]){
  const e=(tag,t,cls)=>{const n=document.createElement(tag);if(t!==undefined)n.textContent=t;if(cls)n.className=cls;return n;};
  const panel=e("details",undefined,"meta"),summary=e("summary","Additional label evidence — loading…");
  panel.append(summary,e("p","Supplemental computational evidence, not an assessed interaction severity or a safety clearance. Original labeling and pharmacist judgment are required."));
  const body=e("div");panel.append(body);out.append(panel);
  load().then(db=>{
  if(!panel.isConnected)return;
- const m=match(db,all);summary.textContent="Additional label evidence — "+m.hits.length+" candidate pair(s)";
+ const m=match(db,all),hits=withLocalCoverage(m.hits,alerts),uncovered=hits.filter(h=>!h.localMatch);
+ summary.textContent="Additional label evidence — "+m.hits.length+" candidate pair(s)"+(uncovered.length?" · "+uncovered.length+" not matched to a local pair alert":"");
+ if(uncovered.length){
+  const notice=e("div",undefined,"notice");notice.setAttribute("role","status");
+  notice.append(e("strong","Review additional evidence — clinical significance not confirmed"),e("p",uncovered.map(h=>h.ingredients.join(" + ")).join("; ")),e("p","These pairs have research-label matches but no exact local pair alert. Some findings may be benign, contextual or extraction errors. Review the original label; do not infer an interaction or severity from the number of records."));
+  const b=e("button","Open evidence details","secondary");b.type="button";b.onclick=()=>{panel.open=true;panel.scrollIntoView({block:"nearest"});};notice.append(b);out.insertBefore(notice,panel);
+ }
+ if(m.missing.length||m.unresolved.length)summary.textContent+=" · coverage incomplete";
  body.append(e("p",db.pair_count.toLocaleString()+" indexed chemical pairs · "+(db.rows-db.skipped).toLocaleString()+" indexed evidence records. "+m.examined+" cross-product ingredient comparisons made."));
  if(m.missing.length||m.unresolved.length)body.append(e("p","Not mapped / not identified: "+[...m.missing,...m.unresolved].join(", ")+". No external evidence check for these entries."));
  if(!m.hits.length)body.append(e("p","No matching candidate in this dataset. This does not rule out interactions."));
- for(const h of m.hits){const row=e("details"),title=e("summary",h.ingredients.join(" + ")+" — "+h.n+" evidence record(s)");row.append(title,e("p","Products: "+h.products.join(" / ")),e("p","Research labels (not severity): "+Object.keys(h.labels).join(", ")),e("p","Example source excerpt (may be incomplete or context-dependent): "+h.example[2]),e("p","Source record: "+h.example[0]+" · SPL file: "+h.example[1]));
+ for(const h of hits){const row=e("details"),title=e("summary",h.ingredients.join(" + ")+" — "+h.n+" evidence record(s)");row.append(title,e("p",h.localMatch?"An exact product-pair alert already appears above; evidence is supplemental.":"No exact local pair alert — pharmacist reference review needed."),e("p","Products: "+h.products.join(" / ")),e("p","Research labels (not severity): "+Object.keys(h.labels).join(", ")),e("p","Example source excerpt (may be incomplete or context-dependent): "+h.example[2]),e("p","Source record: "+h.example[0]+" · SPL file: "+h.example[1]));
  for(const name of h.ingredients){const a=e("a","Find current label: "+name);a.href="https://dailymed.nlm.nih.gov/dailymed/search.cfm?query="+encodeURIComponent(name);a.target="_blank";a.rel="noopener noreferrer";const p=e("p");p.append(a);row.append(p);}body.append(row);}
  const p=e("p","Source: "+db.source+". Adapted as an exact-identity candidate index. ");const a=e("a","Dataset and full evidence");a.href=DOI;a.target="_blank";a.rel="noopener noreferrer";p.append(a);body.append(p);
  const lic=e("a","CC BY 4.0");lic.href="https://creativecommons.org/licenses/by/4.0/";lic.target="_blank";lic.rel="noopener noreferrer";body.append(lic);
  }).catch(()=>{if(panel.isConnected){summary.textContent="Additional label evidence — unavailable";body.replaceChildren(e("p","External dataset unavailable. Only the existing local rules were checked; no additional evidence clearance."));}});
 }
-const api={norm,identity,validate,match,load,render};
+const api={norm,identity,validate,match,withLocalCoverage,load,render};
 if(typeof module==="object"&&module.exports)module.exports=api;else{root.rxguardEvidence=api;load().catch(()=>{});}
 })(typeof globalThis!=="undefined"?globalThis:this);
