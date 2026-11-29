@@ -1,0 +1,2 @@
+# RxGuard Kuwait PWA
+Install from Safari Share → Add to Home Screen, or Chrome Install app. Offline snapshot is a limited fictional-data pilot; live references may be unavailable. No prescription requests are cached. Bump the CACHE name in sw.js and snapshot date in app-shell.js with each clinical release so the offline snapshot remains current. Test fresh install, update, and airplane mode before relying on availability.
