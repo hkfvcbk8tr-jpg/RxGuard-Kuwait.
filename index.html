@@ -526,14 +526,21 @@ const nextRefs={
 };
 
 function normalizedScheduleText(line){return String(line||"").toLowerCase().replace(/[٠-٩]/g,x=>String("٠١٢٣٤٥٦٧٨٩".indexOf(x))).replace(/[۰-۹]/g,x=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(x))).replace(/\b([btq])\s*\.\s*i\s*\.\s*d\s*\.?/g,"$1id").replace(/\bq\s*\.\s*d\s*\.?/g,"qd").replace(/\bq\s*\.\s*a\s*\.\s*m\s*\.?/g,"qam").replace(/\bq\s*\.\s*p\s*\.\s*m\s*\.?/g,"qpm");}
+function conflictingDoseText(line){
+ const s=normalizedScheduleText(line);
+ const codes=[...s.matchAll(/\b(?:od|qd|bid|tid|qid|q\d+\s*h)\b/g)].map(m=>m[0].replace(/\s/g,""));
+ return new Set(codes).size>1||/\b(?:or|alternatively)\b|\d\s*[-–—]\s*\d+\s*(?:mg|g|ml|tabs?|tablets?|capsules?)\b/.test(s);
+}
 function dailyFrequency(line){
  const s=normalizedScheduleText(line);
+ if(conflictingDoseText(s))return null;
  if(/\b(?:weekly|per week|a week|\/week|qweek|qw|once every 7 days)\b|أسبوع|اسبوع/i.test(s))return null;
  if(/\b(?:prn|as needed|when needed)\b/.test(s))return null;
  const n=s.match(/\b(\d+|once|twice|three|four|five|six|one|two)\s*(?:times?\s*)?(?:daily|per day|a day|\/day)\b/);
  if(n){const t=Number(n[1])||({once:1,one:1,twice:2,two:2,three:3,four:4,five:5,six:6}[n[1]]);return t>=1&&t<=24?t:null;}
  if(/\bbid\b/.test(s))return 2;if(/\btid\b/.test(s))return 3;if(/\bqid\b/.test(s))return 4;
  if(/\b(?:daily|qd|qday|qam|qpm|every day|once a day)\b|يوميا|يوميًا|كل يوم/.test(s))return 1;
+ if(/\bod\b/.test(s)&&!/\b(?:eye|ophthalmic|drops|right eye|left eye)\b/.test(s))return 1;
  const h=s.match(/\b(?:q|every\s+)([23468]|12|24)\s*(?:h|hr|hrs|hours?)\b/);
  return h?24/Number(h[1]):null;
 }
@@ -631,13 +638,14 @@ const shiftRefs={
 // Only parse unambiguous concentration + administered volume, or strength + explicit tablet count.
 // Free text without an explicit unit count remains a conditional estimate, not a verified dose.
 function structuredOralDose(line){
- const s=normalizedScheduleText(line).replace(/\b(one|two|three|four|five|six)\s+(tablets?|tabs?|capsules?|caps?)\b/g,(_,n,u)=>({one:1,two:2,three:3,four:4,five:5,six:6}[n])+" "+u),times=dailyFrequency(s)||(/\bod\b/.test(s)&&!/\b(?:eye|ophthalmic|drops|right eye)\b/.test(s)?1:null);
+ const s=normalizedScheduleText(line).replace(/\b(one|two|three|four|five|six)\s+(tablets?|tabs?|capsules?|caps?)\b/g,(_,n,u)=>({one:1,two:2,three:3,four:4,five:5,six:6}[n])+" "+u),times=dailyFrequency(s);
+ if(conflictingDoseText(s))return null;
  if(!times||/\b(?:prn|as needed|weekly|every other day|injection|intravenous|im|iv|topical|eye|ear|drops)\b/.test(s))return null;
  const liquid=s.match(/(\d+(?:\.\d+)?)\s*mg\s*\/\s*(\d+(?:\.\d+)?)?\s*ml\s*,?\s*(?:give\s+|take\s+)?(\d+(?:\.\d+)?)\s*ml\b/);
- const tablet=s.match(/(\d+(?:\.\d+)?)\s*mg\s*,?\s*(?:take\s+)?(\d+(?:\.\d+)?)\s*(?:tablets?|tabs?|capsules?|caps?)\b/);
+ const tablet=s.match(/(\d+(?:\.\d+)?)\s*(mg|g)\s*,?\s*(?:take\s+)?(\d+(?:\.\d+)?)\s*(?:tablets?|tabs?|capsules?|caps?)\b/);
  let mg=null,source=null;
  if(liquid){const den=Number(liquid[2]||1);if(den>0){mg=Number(liquid[1])/den*Number(liquid[3]);source="concentration × administered volume";}}
- else if(tablet){mg=Number(tablet[1])*Number(tablet[2]);source="strength × stated unit count";}
+ else if(tablet){mg=Number(tablet[1])*(tablet[2]==="g"?1000:1)*Number(tablet[3]);source="strength × stated unit count";}
  if(!Number.isFinite(mg)||mg<=0||mg>100000)return null;
  return {mg,times,total:mg*times,source};
 }
@@ -957,6 +965,31 @@ function audit3800SafetyReview(meds,p){
  return out;
 }
 
+function advancedDoseReview(meds,p){
+ const out=[],ref=["Paracetamol • product information","https://www.medicines.org.uk/emc/product/5164/smpc"],weightRef=["Paracetamol • weight-based product information","https://www.medicines.org.uk/emc/product/15556/smpc"];
+ const add=(id,d,risk,level="caution",source=ref)=>out.push({id,kind:"Dose verification",title:d.name,risk,ref:source,level,scope:"condition"});
+ for(const d of meds.filter(d=>!d.unknown&&!d.classOnly&&d.ingredient)){
+ const raw=d.original||"",s=normalizedScheduleText(raw),parts=components(d);
+ if(!/\d+(?:\.\d+)?\s*(?:mg|g|mcg|ml|iu|units?)\b/.test(s))continue;
+ if(conflictingDoseText(s)){add("adv-dose-ambiguous",d,"Conflicting frequency or variable amount. Confirm intended instructions; no single daily total inferred.");continue;}
+ if(parts.length!==1||parts[0]!=="Paracetamol")continue;
+ if(/\b(?:iv|im|intravenous|injection|infusion|suppository|rectal|topical|eye|ear)\b/.test(s))continue;
+ const w=s.match(/(\d+(?:\.\d+)?)\s*mg\s*(?:\/|per\s+)kg\b/),times=dailyFrequency(s);
+ if(w){
+ if(/kg\s*\/\s*day|kg\s+per\s+day|daily total|divided doses/.test(s)){add("adv-weight-ambiguous",d,"Confirm whether mg/kg refers to each administration or the entire day; no total inferred.","caution",weightRef);continue;}
+ if(!Number.isFinite(p.weight)||p.weight<=0||!times){add("adv-weight-missing",d,"Weight-based amount entered; verify patient weight, per-dose basis and frequency before calculating.","caution",weightRef);continue;}
+ const perKg=Number(w[1]),mg=perKg*p.weight,total=mg*times;
+ const high=perKg>15||total/p.weight>75||mg>1000||total>4000;
+ add("adv-weight-dose",d,(high?"Potentially excessive oral paracetamol amount. ":"Entered weight-based amount: ")+Number(mg.toFixed(2))+" mg per administration; "+Number(total.toFixed(2))+" mg/day, assuming mg/kg per dose. Verify age, indication, formulation and local label; not a dosing recommendation.",high?"severe":"caution",weightRef);
+ continue;
+ }
+ const dose=explicitDose(raw)||structuredOralDose(raw)||ordinarySchedule(raw);
+ if(!dose)continue;
+ if((p.age==null||p.age>=12)&&dose.mg>1000)add("adv-para-single",d,"Entered "+dose.mg+" mg per administration exceeds common oral single-dose maximum of 1,000 mg. Verify amount and product urgently even when daily total is below 4,000 mg.","severe");
+ if(p.age!=null&&p.age>=18&&Number.isFinite(p.weight)&&p.weight>0&&p.weight<50&&(dose.total/p.weight>60||dose.mg/p.weight>15))add("adv-para-lowweight",d,"Low body weight: entered "+dose.total+" mg/day. Some product guidance uses lower weight-based limits; confirm frailty, nutrition, liver function, alcohol exposure and local label.","caution",weightRef);
+ }
+ return out;
+}
 function contextDoseReview(meds,p){
  const out=[],valid=meds.filter(d=>!d.unknown&&!d.classOnly&&d.ingredient),add=(id,title,risk,ref,level="caution")=>out.push({id,title,risk,ref,level,kind:"Context-specific safety review",scope:"condition"});
  const cdc=["CDC • Pediatric rickettsial disease treatment","https://www.cdc.gov/rocky-mountain-spotted-fever/hcp/clinical-care/"];
@@ -968,11 +1001,11 @@ function contextDoseReview(meds,p){
  if(parts.includes("Cefuroxime")&&!noKnownAllergy(allergy)){
  const pen=allergy.split(/[,;\n]+/).filter(x=>!/\b(?:no|denies|negative|not allergic)\b/i.test(x)&&/(?:penicillin|amoxicillin|ampicillin|augmentin|بنسلين|اموكسيسيلين)/i.test(x));
  if(pen.length){
- const severe=pen.some(x=>/\b(?:sjs|ten|dress|ag ep|agep|stevens.johnson|toxic epidermal|severe cutaneous|organ injury|serum sickness)\b/i.test(x));
- const immediate=pen.some(x=>/anaphylax|angioedema|hives|urticaria|breathing difficulty|تأق|اختناق/i.test(x));
+ const severe=pen.some(x=>/\b(?:sjs|ten|dress|ag ep|agep|stevens.johnson|toxic epidermal|severe cutaneous|organ injury|serum sickness|blistering rash|skin peeling|skin sloughing)\b|تقشر الجلد|فقاعات الجلد/i.test(x));
+ const immediate=pen.some(x=>/anaphylax|angioedema|hives|urticaria|breathing difficulty|throat swelling|swollen throat|lip swelling|tongue swelling|wheezing|تأق|اختناق|تورم الحلق|تورم اللسان/i.test(x));
  if(severe)add("ctx-cef-delayed",d.name,"Reported serious delayed beta-lactam reaction requires individualized specialist assessment before exposure. Do not rely on side-chain similarity alone.",allergyRef,"severe");
  else if(immediate)add("ctx-cef-immediate",d.name,"Cefuroxime has a dissimilar side chain to common penicillins. Immediate penicillin allergy is not an automatic contraindication; verify culprit, reaction history, any cephalosporin allergy and local protocol.",allergyRef);
- else if(!pen.every(x=>/\b(?:nausea|diarrhea|diarrhoea|vomiting|gi upset|stomach upset)\b/i.test(x)))add("ctx-cef-history",d.name,"Clarify reported penicillin allergy and reaction history. Cross-reactivity with cefuroxime is generally low; avoid a blanket contraindication.",allergyRef);
+ else if(pen.some(x=>/rash|itch|itching|طفح|حكة/i.test(x))||!pen.every(x=>/^(?:penicillin|amoxicillin|ampicillin|augmentin|بنسلين|اموكسيسيلين)\s*[:–-]?\s*(?:nausea|diarrhea|diarrhoea|vomiting|gi upset|stomach upset)\s*$/i.test(x.trim())))add("ctx-cef-history",d.name,"Clarify reported penicillin allergy and reaction history. Cross-reactivity with cefuroxime is generally low; avoid a blanket contraindication.",allergyRef);
  }
  }
  }
@@ -1070,7 +1103,7 @@ function round90Review(meds,p){
  return out;
 }
 function review(meds,p){
-const alerts=[...round90Review(meds,p),...round148Review(meds,p),...round282Review(meds,p),...contextDoseReview(meds,p)];
+const alerts=[...round90Review(meds,p),...round148Review(meds,p),...round282Review(meds,p),...contextDoseReview(meds,p),...advancedDoseReview(meds,p)];
  // Unresolved route must not silently suppress a serious potential interaction.
  for(const d of meds.filter(x=>x.unknown&&/^ketoconazole(?:\s|$)/i.test(String(x.original||x.name).trim())&&prescriptionMatches(String(x.original||x.name)).fuzzy)){
   for(const r of meds.filter(x=>!x.unknown&&components(x).includes("Rivaroxaban"))){
@@ -1167,7 +1200,7 @@ function prescriptionLines(raw){
    return [line];
   }
   if(!(/[+/&]|\s+and\s+/i.test(line)))return quickImplicitSplit(attachedStrength(line));
-  const parts=line.replace(/\bPanadol Cold and Flu\b/gi,"Panadol Cold Flu").split(/\s*[+/&]\s*(?=[a-z\u0600-\u06ff])|\s+and\s+(?=[a-z\u0600-\u06ff])/i);
+  const parts=line.replace(/\bPanadol Cold and Flu\b/gi,"Panadol Cold Flu").replace(/(\d\s*mg)\s*\/\s*kg(?:\s*\/\s*day)?\b/gi,m=>m.replace(/\//g," per ")).split(/\s*[+/&]\s*(?=[a-z\u0600-\u06ff])|\s+and\s+(?=[a-z\u0600-\u06ff])/i).map(t=>t.replace(/(\d\s*mg)\s+per\s+kg\b/gi,"$1/kg").replace(/kg\s+per\s+day\b/gi,"kg/day"));
   if(parts.length<2||parts.some(t=>/^(?:day|night|hour|hr|week|month|mg|ml|mcg|g|iu|units?|tablets?|tabs?|capsules?|caps?|oral|po|iv|im|sc|prn|bid|tid|qid|morning|evening|bedtime|with|without)\b/i.test(t.trim())))return [line];
   const rows=[];
   for(let i=0;i<parts.length;){
@@ -1251,6 +1284,8 @@ function safeProductSuffix(line,items){
  return false;
 }
 function prescriptionMatches(line){line=attachedStrength(aliasArabic(normalizeRxEntry(String(line).split("|")[0].trim())));
+ const weightName=line.match(/^(.+?)\s+\d+(?:\.\d+)?\s*mg\s*(?:\/|per\s+)kg\b/i);
+ if(weightName){const n=weightName[1].trim(),m=candidateFor(n);if(m.length===1&&[m[0].name,m[0].ingredient].some(x=>norm(x)===norm(n)))return {items:m,fuzzy:false};}
  const slashStrength=line.match(/^(.+?)\s*\/\s*(\d+(?:[.,]\d+)?\s*(?:mg|mcg|ug|g|ml|iu|units?)\b)$/i);
  if(slashStrength){const n=slashStrength[1].trim(),m=candidateFor(n);if(m.length===1&&[m[0].name,m[0].ingredient].some(x=>norm(x)===norm(n)))line=n+" "+slashStrength[2];}
 
