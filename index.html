@@ -141,7 +141,16 @@ function expandedReview(meds,p){
 const safetyRefs={"allergy":["NICE • Drug allergy guideline","https://www.nice.org.uk/guidance/cg183"],"pregBP":["DailyMed • Lisinopril fetal toxicity","https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=efc9eb3c-0f54-47b8-b236-8680e0046ea4"],"pregNSAID":["FDA • NSAIDs in pregnancy","https://www.fda.gov/drugs/drug-safety-and-availability/fda-recommends-avoiding-use-nsaids-pregnancy-20-weeks-or-later-because-they-can-result-low-amniotic"],"lact":["FDA • Codeine and tramadol breastfeeding warning","https://www.fda.gov/drugs/postmarket-drug-safety-information-patients-and-providers/codeine-information"],"maxPara":["FDA • Acetaminophen","https://www.fda.gov/drugs/safe-use-over-counter-pain-relievers-and-fever-reducers/acetaminophen"],"sita":["DailyMed • Januvia oral tablets","https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=f85a48d0-0407-4c50-b0fa-7673a160bf01"]};
 function explicitDose(line){const chunks=String(line||"").split("|");if(chunks.length!==2)return null;const m=chunks[1].trim().match(/^(\d+(?:\.\d+)?)\s*mg\s*x\s*(\d+)\s*\/\s*day\s+oral$/i);if(!m)return null;const mg=Number(m[1]),times=Number(m[2]);return mg>0&&mg<=100000&&times>=1&&times<=24?{mg,times,total:mg*times,route:"oral"}:null;}
 function noKnownAllergy(s){return /^(?:nkda|nka|no known drug allergies|no known allergies|no drug allergies|none known|none|no allergies|لا توجد حساسية|لا حساسية)$/i.test(String(s||"").trim().replace(/[.!]$/,""));}
-function allergyTargets(s){if(noKnownAllergy(s))return [];return String(s||"").split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean).map(x=>{if(/^class\s*:/i.test(x)){const cls=x.replace(/^class\s*:\s*/i,"");const g=classFor(cls);return {label:x,groups:g,ingredients:[]};}const agent=x.replace(/\s*\((rash|hives|urticaria|anaphylaxis|angioedema|itching|allergy)\)\s*$/i," $1").replace(/\s*(?:[:–—-]\s*)?\s+(?:rash|hives|urticaria|anaphylaxis|angioedema|itching|allergy|allergic reaction)$/i,"").trim();const key=spellKey(agent);if(/^(?:sulfa|sulph[a]|sulfa allergy|sulfonamide antibiotics?|sulphonamide antibiotics?)$/i.test(agent))return {label:x,groups:[],ingredients:["Sulfamethoxazole","Sulfadiazine","Sulfisoxazole","Sulfacetamide","Sulfapyridine"]};const g=classFor(agent);if(g.length)return {label:x,groups:g,ingredients:[]};const matches=catalog.filter(d=>spellKey(d.name)===key||spellKey(d.ingredient)===key);const ingredients=[...new Set(matches.flatMap(d=>components(d)))];return {label:x,ingredients,groups:[]};});}
+function allergyAgent(raw){
+ let t=String(raw||"").normalize("NFKC").trim();
+ if(/\b(?:no|not|denies|negative)\b|لا توجد|لا يعاني|غير متحسس/i.test(t))return t;
+ t=t.replace(/^(?:(?:reported\s+)?(?:drug\s+)?allerg(?:y|ic)\s+(?:to|from)\s+|حساسية\s+(?:من|تجاه)\s+)/i,"");
+ // Only remove a recognized description of a reaction. Never infer the drug from arbitrary prose.
+ const reaction=String.raw`(?:anaphylaxis|anaphylactic(?:\s+shock)?|angioedema|hives|urticaria|rash|itching|allergic reaction|allergy|throat (?:swelling|tightness|closing)|swollen throat|(?:lip|tongue|face|facial) swelling|swollen (?:lips|tongue|face)|difficulty breathing|breathing difficulty|shortness of breath|wheezing|skin peeling|blistering rash|severe blistering rash|stevens[- ]johnson(?: syndrome)?|sjs|ten|dress|تأق|طفح(?: جلدي)?|حكة|تورم (?:الحلق|اللسان|الشفتين|الوجه)|ضيق التنفس|اختناق)`;
+ const re=new RegExp("\\s*(?:[:–—-]\\s*|\\(\\s*|\\s+)"+reaction+"(?:\\s*\\))?(?:\\s+(?:and|with)\\s+"+reaction+")*\\s*[.!]?$","i");
+ return t.replace(re,"").trim();
+}
+function allergyTargets(s){if(noKnownAllergy(s))return [];return String(s||"").split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean).map(x=>{if(/^class\s*:/i.test(x)){const cls=x.replace(/^class\s*:\s*/i,"");const g=classFor(cls);return {label:x,groups:g,ingredients:[]};}const agent=allergyAgent(x);const key=spellKey(agent);if(/^(?:sulfa|sulph[a]|sulfa allergy|sulfonamide antibiotics?|sulphonamide antibiotics?)$/i.test(agent))return {label:x,groups:[],ingredients:["Sulfamethoxazole","Sulfadiazine","Sulfisoxazole","Sulfacetamide","Sulfapyridine"]};const g=classFor(agent);if(g.length)return {label:x,groups:g,ingredients:[]};const matches=catalog.filter(d=>spellKey(d.name)===key||spellKey(d.ingredient)===key);const ingredients=[...new Set(matches.flatMap(d=>components(d)))];return {label:x,ingredients,groups:[]};});}
 function safetyReview(meds,p){
 const alerts=[];const add=(id,title,risk,ref,level="caution")=>alerts.push({id,title,risk,ref,level,kind:"Additional safety screening",scope:"condition"});
 const valid=meds.filter(d=>!d.unknown&&(d.ingredient||d.classOnly));const targets=allergyTargets(p.allergy);
@@ -486,8 +495,8 @@ function counterSafetyReview(meds,p){
  const pediatricPara=v.filter(d=>has(d,"Paracetamol"));
  if(p.age!=null&&p.age>=2&&p.age<12&&Number.isFinite(p.weight)&&p.weight>0&&p.weight<=100){
   let sum=0,high=false;
-  for(const d of pediatricPara){const dose=explicitDose(d.original);if(dose&&components(d).length===1){sum+=dose.total;if(dose.mg/p.weight>15||dose.times>5)high=true;}}
-  if(high||sum/p.weight>75||sum>4000)add("ct-ped-para-high",pediatricPara.map(d=>d.name).join(" + "),"Entered pediatric oral dose exceeds reference","Entered single dose, frequency or known total exceeds a usual pediatric oral acetaminophen reference. Urgent verification of weight, formulation, all paracetamol sources and indication before dispensing. This is a screening threshold, not a dosing recommendation.",["IWK • Pediatric acetaminophen dosing","https://www.dir.iwk.nshealth.ca/Home/DDGDetails/91a6c239-fe7b-e911-80f2-005056b200d2?PatientPopulation=Ped"],"severe");
+  for(const d of pediatricPara){const dose=knownParaOralDose(d,p.weight);if(dose){sum+=dose.total;if(dose.mg/p.weight>15||dose.times>5)high=true;}}
+  if(high||sum/p.weight>75||sum>4000)add("ct-ped-para-high",pediatricPara.map(d=>d.name).join(" + "),"Entered pediatric oral dose exceeds reference","Known entered total: "+Number(sum.toFixed(2))+" mg/day ("+Number((sum/p.weight).toFixed(2))+" mg/kg/day), assuming all entered schedules are concurrent. A single dose, frequency or cumulative amount exceeds a usual pediatric oral reference. Confirm all products, actual administration and indication urgently before dispensing; unknown or combination-product amounts are not included. This is a screening threshold, not a dosing recommendation.",["IWK • Pediatric acetaminophen dosing","https://www.dir.iwk.nshealth.ca/Home/DDGDetails/91a6c239-fe7b-e911-80f2-005056b200d2?PatientPopulation=Ped"],"severe");
  }
 
  const triple=v.filter(d=>ras(d)||diur(d)||ns(d));
@@ -528,8 +537,12 @@ const nextRefs={
 function normalizedScheduleText(line){return String(line||"").toLowerCase().replace(/[٠-٩]/g,x=>String("٠١٢٣٤٥٦٧٨٩".indexOf(x))).replace(/[۰-۹]/g,x=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(x))).replace(/\b([btq])\s*\.\s*i\s*\.\s*d\s*\.?/g,"$1id").replace(/\bq\s*\.\s*d\s*\.?/g,"qd").replace(/\bq\s*\.\s*a\s*\.\s*m\s*\.?/g,"qam").replace(/\bq\s*\.\s*p\s*\.\s*m\s*\.?/g,"qpm");}
 function conflictingDoseText(line){
  const s=normalizedScheduleText(line);
+ const values=[];
  const codes=[...s.matchAll(/\b(?:od|qd|bid|tid|qid|q\d+\s*h)\b/g)].map(m=>m[0].replace(/\s/g,""));
- return new Set(codes).size>1||/\b(?:or|alternatively)\b|\d\s*[-–—]\s*\d+\s*(?:mg|g|ml|tabs?|tablets?|capsules?)\b/.test(s);
+ for(const c of codes){const fixed={od:1,qd:1,bid:2,tid:3,qid:4}[c];const h=c.match(/^q(\d+)h$/);if(fixed||h)values.push(fixed||24/Number(h[1]));}
+ for(const m of s.matchAll(/\b(\d+|once|twice|thrice|one|two|three|four|five|six)\s*(?:times?\s*)?(?:daily|per day|a day|\/day)\b/g))values.push(Number(m[1])||({once:1,one:1,twice:2,two:2,thrice:3,three:3,four:4,five:5,six:6}[m[1]]));
+ for(const m of s.matchAll(/\bevery\s+(\d+)\s*(?:h|hr|hrs|hours?)\b/g))values.push(24/Number(m[1]));
+ return new Set(values).size>1||/\b(?:or|alternatively)\b|\d\s*[-–—]\s*\d+\s*(?:mg|g|ml|tabs?|tablets?|capsules?|h|hr|hours?)\b/.test(s);
 }
 function dailyFrequency(line){
  const s=normalizedScheduleText(line);
@@ -638,7 +651,7 @@ const shiftRefs={
 // Only parse unambiguous concentration + administered volume, or strength + explicit tablet count.
 // Free text without an explicit unit count remains a conditional estimate, not a verified dose.
 function structuredOralDose(line){
- const s=normalizedScheduleText(line).replace(/\b(one|two|three|four|five|six)\s+(tablets?|tabs?|capsules?|caps?)\b/g,(_,n,u)=>({one:1,two:2,three:3,four:4,five:5,six:6}[n])+" "+u),times=dailyFrequency(s);
+ const s=normalizedScheduleText(line).replace(/(\d)½/g,"$1.5").replace(/½/g,"0.5").replace(/\b1\s*\/\s*2(?=\s*(?:tablets?|tabs?|capsules?|caps?)\b)/g,"0.5").replace(/\b(one|two|three|four|five|six)\s+(tablets?|tabs?|capsules?|caps?)\b/g,(_,n,u)=>({one:1,two:2,three:3,four:4,five:5,six:6}[n])+" "+u),times=dailyFrequency(s);
  if(conflictingDoseText(s))return null;
  if(!times||/\b(?:prn|as needed|weekly|every other day|injection|intravenous|im|iv|topical|eye|ear|drops)\b/.test(s))return null;
  const liquid=s.match(/(\d+(?:\.\d+)?)\s*mg\s*\/\s*(\d+(?:\.\d+)?)?\s*ml\s*,?\s*(?:give\s+|take\s+)?(\d+(?:\.\d+)?)\s*ml\b/);
@@ -965,6 +978,14 @@ function audit3800SafetyReview(meds,p){
  return out;
 }
 
+function knownParaOralDose(d,weight){
+ if(components(d).length!==1||!components(d).includes("Paracetamol"))return null;
+ const raw=String(d.original||""),s=normalizedScheduleText(raw);
+ if(conflictingDoseText(s)||/\b(?:prn|as needed|iv|im|intravenous|injection|infusion|suppository|rectal|topical|eye|ear)\b/.test(s))return null;
+ const w=s.match(/(\d+(?:\.\d+)?)\s*mg\s*(?:\/|per\s+)kg\b/);
+ if(w){const times=dailyFrequency(s);if(!Number.isFinite(weight)||weight<=0||weight>100||!times||/kg\s*\/\s*day|kg\s+per\s+day|daily total|divided doses/.test(s))return null;const mg=Number(w[1])*weight;return mg>0&&Number.isFinite(mg)?{mg,times,total:mg*times}:null;}
+ return explicitDose(raw)||structuredOralDose(raw)||ordinarySchedule(raw);
+}
 function advancedDoseReview(meds,p){
  const out=[],ref=["Paracetamol • product information","https://www.medicines.org.uk/emc/product/5164/smpc"],weightRef=["Paracetamol • weight-based product information","https://www.medicines.org.uk/emc/product/15556/smpc"];
  const add=(id,d,risk,level="caution",source=ref)=>out.push({id,kind:"Dose verification",title:d.name,risk,ref:source,level,scope:"condition"});
@@ -972,7 +993,10 @@ function advancedDoseReview(meds,p){
  const raw=d.original||"",s=normalizedScheduleText(raw),parts=components(d);
  if(!/\d+(?:\.\d+)?\s*(?:mg|g|mcg|ml|iu|units?)\b/.test(s))continue;
  if(conflictingDoseText(s)){add("adv-dose-ambiguous",d,"Conflicting frequency or variable amount. Confirm intended instructions; no single daily total inferred.");continue;}
- if(parts.length!==1||parts[0]!=="Paracetamol")continue;
+ if(parts.length!==1||parts[0]!=="Paracetamol"){
+ if(p.age!=null&&p.age<18&&/\d+(?:\.\d+)?\s*mg\s*(?:\/|per\s+)kg\b/.test(s))add("adv-ped-weight-unverified",d,"Weight-based pediatric dose entered. This ingredient's mg/kg regimen is not independently validated by this tool. Verify indication, per-dose versus per-day basis, weight, route, concentration, frequency and maximum against a pediatric reference.","caution",["IWK • Pediatric Drug Dosing Guidelines","https://www.dir.iwk.nshealth.ca/"]);
+ continue;
+ }
  if(/\b(?:iv|im|intravenous|injection|infusion|suppository|rectal|topical|eye|ear)\b/.test(s))continue;
  const w=s.match(/(\d+(?:\.\d+)?)\s*mg\s*(?:\/|per\s+)kg\b/),times=dailyFrequency(s);
  if(w){
@@ -1200,7 +1224,7 @@ function prescriptionLines(raw){
    return [line];
   }
   if(!(/[+/&]|\s+and\s+/i.test(line)))return quickImplicitSplit(attachedStrength(line));
-  const parts=line.replace(/\bPanadol Cold and Flu\b/gi,"Panadol Cold Flu").replace(/(\d\s*mg)\s*\/\s*kg(?:\s*\/\s*day)?\b/gi,m=>m.replace(/\//g," per ")).split(/\s*[+/&]\s*(?=[a-z\u0600-\u06ff])|\s+and\s+(?=[a-z\u0600-\u06ff])/i).map(t=>t.replace(/(\d\s*mg)\s+per\s+kg\b/gi,"$1/kg").replace(/kg\s+per\s+day\b/gi,"kg/day"));
+  const parts=line.replace(/\bPanadol Cold and Flu\b/gi,"Panadol Cold Flu").replace(/(\d\s*mg)\s*\/\s*kg(?:\s*\/\s*(?:day|dose))?\b/gi,m=>m.replace(/\//g," per ")).split(/\s*[+/&]\s*(?=[a-z\u0600-\u06ff])|\s+and\s+(?=[a-z\u0600-\u06ff])/i).map(t=>t.replace(/(\d\s*mg)\s+per\s+kg\b/gi,"$1/kg").replace(/kg\s+per\s+(day|dose)\b/gi,"kg/$1"));
   if(parts.length<2||parts.some(t=>/^(?:day|night|hour|hr|week|month|mg|ml|mcg|g|iu|units?|tablets?|tabs?|capsules?|caps?|oral|po|iv|im|sc|prn|bid|tid|qid|morning|evening|bedtime|with|without)\b/i.test(t.trim())))return [line];
   const rows=[];
   for(let i=0;i<parts.length;){
@@ -1498,6 +1522,7 @@ function allergyGap(value,none){return !String(value||"").trim()&&!none;}
 function alertGroupCard(g){
  const box=el("div",undefined,"alert compactAlert"+(g.level==="severe"?"":" caution"));
  const details=el("details"),summary=el("summary"),label=el("div",undefined,"compactAlertLabel");
+ details.open=g.level==="severe";
  label.append(el("strong","‼️ "+g.title));
  label.append(el("span",(g.level==="severe"?"HIGH / URGENT":"CAUTION")+(g.items.length>1?" · "+g.items.length+" alerts":""),"tag"));
  for(const a of g.items)label.append(el("span",(a.level==="severe"&&g.items.length>1?"HIGH: ":a.level!=="severe"&&g.level==="severe"?"CAUTION: ":"")+compactAlertTitle(a),"groupReason"));
@@ -1537,7 +1562,7 @@ function renderRiskReport(out,all,p){
  for(let i=0;i<all.length;i++)for(let j=i+1;j<all.length;j++){const x=all[i],y=all[j],s=pairStatus(x,y,p);if(s.level==="Not assessed"){unknownPairs++;buckets[pairScope(x,y)].push({label:x.name+" + "+y.name,s});}}
  const pairs=el("details");pairs.append(el("summary","Unassessed interaction pairs ("+unknownPairs+")"));pairs.append(el("p","No rule matched or identification was incomplete. These pairs require a separate validated interaction check.","notice"));for(const [scope,items] of Object.entries(buckets)){if(!items.length)continue;pairs.append(el("h3",scope+" — "+items.length));for(const x of items)pairs.append(riskRow(x.label,x.s));}section.append(pairs);out.append(section);
 }
-function runReview(rebuild=true){$("recheckNotice").hidden=true;if(rebuild){clearTimeout(typingTimer);typingTimer=null;if(!buildPreview()){const out=$("results");out.replaceChildren();out.hidden=true;return;}}$("results").hidden=false;if(rebuild)$("matchDetails").open=false;const all=[...meds,...getTyped()];if(!all.length){$('results').replaceChildren(el('h2','3. Review results'),el('p','Enter at least one medication, then press Check prescription.','notice'));$('rxStatus').textContent='Enter at least one medication.';return}let raw=$('age').value,age=raw===''?null:Number(raw)/({years:1,months:12,days:365.25}[$('unit').value]);if(raw!==''&&(!Number.isFinite(age)||age<0||age>120)){ $('results').replaceChildren(el('h2','3. Review results'),el('p','Enter a valid age (0–120 years equivalent).','notice'));return}let egfr=$('egfr').value.trim()===''?null:Number($('egfr').value);if(egfr!==null&&(!Number.isFinite(egfr)||egfr<0||egfr>200)){$('results').replaceChildren(el('p','Enter a valid eGFR or leave it unknown.','notice'));return;}let weeks=$('weeks').value===''?null:Number($('weeks').value);if($('pregnant').value!=='yes')weeks=null;if(weeks!==null&&(!Number.isFinite(weeks)||weeks<0||weeks>45)){$('results').replaceChildren(el('p','Invalid gestational week.','notice'));return;}let p={age,allergy:$('allergy').value,pregnant:effectiveStatus($('pregnant').value),lactating:effectiveStatus($('lactating').value),weeks,g6pd:$('g6pd').checked,crohn:$('crohn').checked,htn:$('htn').checked,diabetes:$('diabetes').checked,ckd:$('ckd').checked,hf:$('hf').checked,asthma:$('asthma').checked,weight:$('weight').value===''?null:Number($('weight').value),egfr},alerts=quickDisplayAlerts(all,review(all,p)),out=$('results');out.replaceChildren();const gaps=profileGaps(p);hasReviewed=true;const checkedProfile=el("p","Checked profile: pregnancy "+p.pregnant+" · breastfeeding "+p.lactating+" · age "+(p.age===null?"unknown":Math.round(p.age*100)/100+" years")+(p.weeks==null?"":" · gestation "+p.weeks+" weeks")+" · eGFR "+(p.egfr==null?"unknown":p.egfr+" mL/min/1.73 m²")+" · weight "+(p.weight==null?"unknown":p.weight+" kg"),"meta");renderTop(out,all,alerts,gaps,p);if(window.rxguardEvidence)window.rxguardEvidence.render(out,all);if(window.rxguardOfficialRefs)window.rxguardOfficialRefs.render(out,all);if(rebuild&&typeof window.rxguardRecordCheck==='function')window.rxguardRecordCheck(all,alerts);if(p.egfr!==null||p.weight!==null)out.append(el("p","Values used: "+[p.egfr===null?null:"eGFR "+p.egfr+" mL/min/1.73 m²",p.weight===null?null:"Weight "+p.weight+" kg"].filter(Boolean).join(" · "),"meta"));const profileDetails=el("details",undefined,"meta");profileDetails.append(el("summary","Patient details used in this check"),checkedProfile);out.append(profileDetails);previewProgress();const state=issueState(all,alerts,gaps);if(!state.alerts&&!state.unresolved.length&&!state.gaps.length){$("rxStatus").textContent="Check complete.";finishReview(out,rebuild);return;}finishReview(out,rebuild);};$('check').onclick=()=>runReview(true);search();render();$('startup').remove();
+function runReview(rebuild=true){$("recheckNotice").hidden=true;if(rebuild){clearTimeout(typingTimer);typingTimer=null;if(!buildPreview()){const out=$("results");out.replaceChildren();out.hidden=true;return;}}$("results").hidden=false;if(rebuild)$("matchDetails").open=false;const all=[...meds,...getTyped()];if(!all.length){$('results').replaceChildren(el('h2','3. Review results'),el('p','Enter at least one medication, then press Check prescription.','notice'));$('rxStatus').textContent='Enter at least one medication.';return}let raw=$('age').value,age=raw===''?null:Number(raw)/({years:1,months:12,days:365.25}[$('unit').value]);if(raw!==''&&(!Number.isFinite(age)||age<0||age>120)){ $('results').replaceChildren(el('h2','3. Review results'),el('p','Enter a valid age (0–120 years equivalent).','notice'));return}let egfr=$('egfr').value.trim()===''?null:Number($('egfr').value);if(egfr!==null&&(!Number.isFinite(egfr)||egfr<0||egfr>200)){$('results').replaceChildren(el('p','Enter a valid eGFR or leave it unknown.','notice'));return;}let weeks=$('weeks').value===''?null:Number($('weeks').value);if($('pregnant').value!=='yes')weeks=null;if(weeks!==null&&(!Number.isFinite(weeks)||weeks<0||weeks>45)){$('results').replaceChildren(el('p','Invalid gestational week.','notice'));return;}let p={age,allergy:$('allergy').value,pregnant:effectiveStatus($('pregnant').value),lactating:effectiveStatus($('lactating').value),weeks,g6pd:$('g6pd').checked,crohn:$('crohn').checked,htn:$('htn').checked,diabetes:$('diabetes').checked,ckd:$('ckd').checked,hf:$('hf').checked,asthma:$('asthma').checked,weight:$('weight').value===''?null:Number($('weight').value),egfr},alerts=quickDisplayAlerts(all,review(all,p)),out=$('results');out.replaceChildren();const gaps=profileGaps(p);hasReviewed=true;const checkedProfile=el("p","Checked profile: pregnancy "+p.pregnant+" · breastfeeding "+p.lactating+" · age "+(p.age===null?"unknown":Math.round(p.age*100)/100+" years")+(p.weeks==null?"":" · gestation "+p.weeks+" weeks")+" · eGFR "+(p.egfr==null?"unknown":p.egfr+" mL/min/1.73 m²")+" · weight "+(p.weight==null?"unknown":p.weight+" kg"),"meta");renderTop(out,all,alerts,gaps,p);if(window.rxguardEvidence)window.rxguardEvidence.render(out,all,alerts);if(window.rxguardOfficialRefs)window.rxguardOfficialRefs.render(out,all);if(rebuild&&typeof window.rxguardRecordCheck==='function')window.rxguardRecordCheck(all,alerts);if(p.egfr!==null||p.weight!==null)out.append(el("p","Values used: "+[p.egfr===null?null:"eGFR "+p.egfr+" mL/min/1.73 m²",p.weight===null?null:"Weight "+p.weight+" kg"].filter(Boolean).join(" · "),"meta"));const profileDetails=el("details",undefined,"meta");profileDetails.append(el("summary","Patient details used in this check"),checkedProfile);out.append(profileDetails);previewProgress();const state=issueState(all,alerts,gaps);if(!state.alerts&&!state.unresolved.length&&!state.gaps.length){$("rxStatus").textContent="Check complete.";finishReview(out,rebuild);return;}finishReview(out,rebuild);};$('check').onclick=()=>runReview(true);search();render();$('startup').remove();
 
 const KW_URL="https://kuwaitdrugprices.pages.dev/data/v2/drugs.json";
 function currentKuwaitRows(data){
