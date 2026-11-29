@@ -161,7 +161,7 @@ if(single&&dose&&dose.total>limit)add("sita-renal-over",d.name,"Entered daily to
 else if(p.egfr<45)add("sita-renal-review",d.name,"US adult oral sitagliptin reference: "+limit+" mg once daily at this eGFR. Verify local label, prescribed dose and combination product limitations.",safetyRefs.sita);
 }
 }
-if(p.age!=null&&p.age>=18){let known=0,missing=0;const names=[];for(const d of valid.filter(x=>components(x).includes("Paracetamol"))){const dose=explicitDose(d.original);if(dose&&components(d).length===1){known+=dose.total;names.push(d.name);}else missing++;}
+if(p.age==null||p.age>=18){let known=0,missing=0;const names=[];for(const d of valid.filter(x=>components(x).includes("Paracetamol"))){const dose=explicitDose(d.original)||structuredOralDose(d.original)||ordinarySchedule(d.original);if(dose&&components(d).length===1){known+=dose.total;names.push(d.name);}else missing++;}
 if(known>4000)add("para-max",names.join(" + "),"Known oral paracetamol total: "+known+" mg/day, above FDA total ceiling of 4,000 mg/day. "+(missing?"Additional paracetamol entries are unquantified. ":"")+"Lower limits may apply; verify all products and patient factors.",safetyRefs.maxPara,"severe");
 else if(missing)add("para-total-incomplete","Paracetamol total incomplete","At least "+missing+" paracetamol-containing entry/entries lack confirmed ingredient-specific dose and frequency. Total daily exposure cannot be verified; lower limits may apply.",safetyRefs.maxPara);
 }
@@ -539,9 +539,13 @@ function dailyFrequency(line){
 }
 function ordinarySchedule(line){
  const s=normalizedScheduleText(line),times=dailyFrequency(s);
- const m=s.match(/(?:^|\s)(\d+(?:\.\d+)?)\s*(?:mg\b|ملغ|ملجم)(?!\s*\/)/);
- if(!m||!times)return null;
- return {mg:Number(m[1]),times,total:Number(m[1])*times};
+ // Only infer simple single-ingredient amounts; concentrations and unit counts use structured parsing.
+ if(!times||/\b(?:weekly|prn|as needed|every other day|injection|intravenous|im|iv|topical|eye|ear|drops)\b/.test(s)||/\d\s*\/\s*\d|\b(?:mg|g)\s*\/|\d\s*(?:tablets?|tabs?|capsules?|caps?)\b/.test(s))return null;
+ const amounts=[...s.matchAll(/(?:^|\s)(\d+(?:\.\d+)?)\s*(mg\b|g\b|ملغ|ملجم)/g)];
+ if(amounts.length!==1)return null;
+ const m=amounts[0],mg=Number(m[1])*(m[2]==="g"?1000:1);
+ if(!Number.isFinite(mg)||mg<=0||mg>100000)return null;
+ return {mg,times,total:mg*times};
 }
 
 function nextSafetyReview(meds,p){
@@ -953,6 +957,27 @@ function audit3800SafetyReview(meds,p){
  return out;
 }
 
+function contextDoseReview(meds,p){
+ const out=[],valid=meds.filter(d=>!d.unknown&&!d.classOnly&&d.ingredient),add=(id,title,risk,ref,level="caution")=>out.push({id,title,risk,ref,level,kind:"Context-specific safety review",scope:"condition"});
+ const cdc=["CDC • Pediatric rickettsial disease treatment","https://www.cdc.gov/rocky-mountain-spotted-fever/hcp/clinical-care/"];
+ const allergyRef=["Canadian Society of Allergy and Clinical Immunology • Beta-lactam allergy","https://pmc.ncbi.nlm.nih.gov/articles/PMC7653726/"];
+ const allergy=String(p.allergy||"");
+ for(const d of valid){
+ const parts=components(d);
+ if(parts.includes("Doxycycline")&&p.age!=null&&p.age<8)add("ctx-doxy-child",d.name,"Verify indication and planned duration. Short-course doxycycline is recommended for suspected rickettsial disease at any age; do not delay indicated treatment or apply a blanket age contraindication. Other indications require pediatric guideline and product review.",cdc);
+ if(parts.includes("Cefuroxime")&&!noKnownAllergy(allergy)){
+ const pen=allergy.split(/[,;\n]+/).filter(x=>!/\b(?:no|denies|negative|not allergic)\b/i.test(x)&&/(?:penicillin|amoxicillin|ampicillin|augmentin|بنسلين|اموكسيسيلين)/i.test(x));
+ if(pen.length){
+ const severe=pen.some(x=>/\b(?:sjs|ten|dress|ag ep|agep|stevens.johnson|toxic epidermal|severe cutaneous|organ injury|serum sickness)\b/i.test(x));
+ const immediate=pen.some(x=>/anaphylax|angioedema|hives|urticaria|breathing difficulty|تأق|اختناق/i.test(x));
+ if(severe)add("ctx-cef-delayed",d.name,"Reported serious delayed beta-lactam reaction requires individualized specialist assessment before exposure. Do not rely on side-chain similarity alone.",allergyRef,"severe");
+ else if(immediate)add("ctx-cef-immediate",d.name,"Cefuroxime has a dissimilar side chain to common penicillins. Immediate penicillin allergy is not an automatic contraindication; verify culprit, reaction history, any cephalosporin allergy and local protocol.",allergyRef);
+ else if(!pen.every(x=>/\b(?:nausea|diarrhea|diarrhoea|vomiting|gi upset|stomach upset)\b/i.test(x)))add("ctx-cef-history",d.name,"Clarify reported penicillin allergy and reaction history. Cross-reactivity with cefuroxime is generally low; avoid a blanket contraindication.",allergyRef);
+ }
+ }
+ }
+ return out;
+}
 function round282Review(meds,p){
  const out=[],known=meds.filter(d=>!d.unknown&&!d.classOnly),has=(d,x)=>components(d).includes(x),pick=xs=>known.filter(d=>xs.some(x=>has(d,x)));
  const dm=q=>["DailyMed • "+q,"https://dailymed.nlm.nih.gov/dailymed/search.cfm?query="+encodeURIComponent(q)];
@@ -1045,7 +1070,7 @@ function round90Review(meds,p){
  return out;
 }
 function review(meds,p){
-const alerts=[...round90Review(meds,p),...round148Review(meds,p),...round282Review(meds,p)];
+const alerts=[...round90Review(meds,p),...round148Review(meds,p),...round282Review(meds,p),...contextDoseReview(meds,p)];
  // Unresolved route must not silently suppress a serious potential interaction.
  for(const d of meds.filter(x=>x.unknown&&/^ketoconazole(?:\s|$)/i.test(String(x.original||x.name).trim())&&prescriptionMatches(String(x.original||x.name)).fuzzy)){
   for(const r of meds.filter(x=>!x.unknown&&components(x).includes("Rivaroxaban"))){
