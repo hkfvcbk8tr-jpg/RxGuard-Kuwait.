@@ -18,3 +18,4 @@ jobs:
       - run: node tests/official-references.cjs
 
       - run: node tests/evidence-matcher.cjs
+      - run: node tests/rxnorm-matcher.cjs
