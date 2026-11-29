@@ -46,7 +46,21 @@ function render(box,line,base,catalog,choose){
  const link=make("a","View NLM record");link.href="https://rxnav.nlm.nih.gov/REST/rxcui/"+encodeURIComponent(row.id)+"/allrelated.json";link.target="_blank";link.rel="noopener noreferrer";entry.append(link);
  // User selects a known local ingredient and must verify strength, route, release and full formulation independently.
  // Never auto-confirm or extend clinical rules to an unverified drug.
- for(const d of options(row,catalog)){const b=make("button","Verify and use "+d.ingredient+" · "+d.group);b.type="button";b.className="secondary";b.onclick=()=>choose(d.id);entry.append(b);}
+ const addOptions=(candidate,target)=>{for(const d of options(candidate,catalog)){const b=make("button","Verify and use "+d.ingredient+" · "+d.group);b.type="button";b.className="secondary";b.onclick=()=>choose(d.id);target.append(b);}};
+ addOptions(row,entry);
+ if(row.type==="BN"&&!row.ingredients.length){
+ const b=make("button","Check linked ingredients at NLM");b.type="button";b.className="secondary";
+ const result=make("div");b.onclick=async()=>{b.disabled=true;result.textContent="Loading linked concepts…";const c=new AbortController(),timer=setTimeout(()=>c.abort(),7000);try{
+ const r=await fetch("https://rxnav.nlm.nih.gov/REST/rxcui/"+encodeURIComponent(row.id)+"/related.json?rela=tradename_of+has_precise_ingredient",{signal:c.signal,credentials:"omit",referrerPolicy:"no-referrer"});
+ if(!r.ok)throw Error("HTTP "+r.status);
+ const j=await r.json(),g=j.relatedGroup?.conceptGroup;if(!Array.isArray(g))throw Error("Invalid response");
+ const ing=[...new Set(g.filter(x=>x.tty==="IN").flatMap(x=>Array.isArray(x.conceptProperties)?x.conceptProperties:[]).filter(x=>typeof x.name==="string"&&/^\d+$/.test(x.rxcui)).map(x=>x.name))];
+ const precise=[...new Set(g.filter(x=>x.tty==="PIN").flatMap(x=>Array.isArray(x.conceptProperties)?x.conceptProperties:[]).filter(x=>typeof x.name==="string").map(x=>x.name))];
+ result.replaceChildren(make("small","NLM linked ingredient candidates: "+(ing.join(" + ")||"none")+(precise.length?" · precise ingredients: "+precise.join(" + "):"")+". Verify all ingredients and route against the actual label; relation lookup may be incomplete."));
+ // No automatic or direct clinical selection from an incomplete live relation lookup.
+ }catch(e){result.textContent="Linked ingredient lookup unavailable; verify package or NLM record manually.";}finally{clearTimeout(timer);b.disabled=false;}};
+ entry.append(b,result);
+ }
  panel.append(entry);
  }
  if(m.rows.length>8)panel.append(make("small","Additional matches exist; verify the exact product in NLM."));
