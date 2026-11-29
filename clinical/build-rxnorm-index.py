@@ -22,24 +22,24 @@ with zipfile.ZipFile(path) as z:
         if r[0] in concepts and concepts[r[0]]!=entry: raise ValueError("Conflicting normalized concept name")
         concepts[r[0]]=entry
     links=defaultdict(set)
-    rel_counts=Counter()
-    samples=[]
     for r in rows(z,"RXNREL.RRF"):
         if len(r)<16: raise ValueError("Unexpected REL schema")
-        rel_counts[(r[10],r[14],r[7])]+=1
-        if "202433" in (r[0],r[4]) and len(samples)<12: samples.append(r)
-        if r[10]!="RXNORM" or r[14]!="N": continue
+        # Prescribable subset REL SUPPRESS is blank for unsuppressed source relations; endpoints are separately active-filtered.
+        if r[10]!="RXNORM" or r[14] not in ("N",""): continue
         a,b,rel=r[0],r[4],r[7] # relation direction RXCUI2 -> RXCUI1
         if a not in concepts or b not in concepts: continue
         at,bt=concepts[a][0],concepts[b][0]
         if bt=="BN" and at=="IN" and rel=="tradename_of": links[b].add(a)
         if at=="BN" and bt=="IN" and rel=="has_tradename": links[a].add(b)
-        if bt=="MIN" and at=="IN" and rel=="has_part": links[b].add(a)
-        if at=="MIN" and bt=="IN" and rel=="part_of": links[a].add(b)
-    print("RELATION_DIAGNOSTICS",rel_counts.most_common(30),"TYLENOL_ROWS",samples)
+        if bt=="BN" and at=="PIN" and rel=="has_precise_ingredient": links[b].add(a)
+        if at=="BN" and bt=="PIN" and rel=="precise_ingredient_of": links[a].add(b)
+        if bt=="MIN" and at in ("IN","PIN") and rel=="has_part": links[b].add(a)
+        if at=="MIN" and bt in ("IN","PIN") and rel=="part_of": links[a].add(b)
 entries=sorted([[c,t,n,sorted(links[c])] for c,(t,n) in concepts.items()],key=lambda x:(x[2].casefold(),x[0]))
 counts=Counter(x[1] for x in entries)
 assert len(entries)>15000 and counts["IN"]>1000 and counts["BN"]>1000,(len(entries),counts)
+assert any(x[1]=="BN" and x[2].casefold()=="tylenol" and "161" in x[3] for x in entries), "Expected NLM brand-ingredient relation absent"
+assert sum(x[1]=="BN" and bool(x[3]) for x in entries)>1000, "Unexpected brand coverage"
 result={"schema":1,"release":"2026-11-02","source":"https://www.nlm.nih.gov/research/umls/rxnorm/docs/prescribe.html","archive_md5":MD5,"counts":dict(counts),"entries":entries}
 output=pathlib.Path(sys.argv[2]);output.parent.mkdir(parents=True,exist_ok=True)
 output.write_text(json.dumps(result,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
