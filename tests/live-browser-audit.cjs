@@ -50,6 +50,7 @@ const assert=require("node:assert/strict");
  // Block all telemetry submissions from this fictional test, do not pollute production analytics.
  await context.route("https://script.google.com/**",r=>r.abort());
  const page=await context.newPage();
+ page.setDefaultTimeout(6000);
  page.on("pageerror",e=>errors.push({mobile,error:e.message}));
  page.on("response",r=>{if(r.url().includes("evidence-index.json"))network.push({mobile,url:r.url(),status:r.status()});});
  await page.goto("https://rxguard-kuwait.onrender.com/",{waitUntil:"domcontentloaded",timeout:60000});
@@ -62,6 +63,7 @@ const assert=require("node:assert/strict");
  await page.locator("#currentText").fill(current);
  await page.locator("#rxText").fill(rx);
  for(const [k,v] of Object.entries(p)){
+ if(["weight","egfr","g6pd","ckd","crohn","htn","diabetes","hf","asthma"].includes(k)&&!(await page.locator("#healthDetails").getAttribute("open")!==null))await page.locator("#healthDetails > summary").click();
  const l=page.locator("#"+k);if(typeof v==="boolean")await l.setChecked(v);else if(["pregnant","lactating"].includes(k))await l.selectOption(v);else await l.fill(v);
  }
  const t=Date.now();
