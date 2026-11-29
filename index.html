@@ -1022,10 +1022,30 @@ function compactComboMatch(line){
  if(new Set(best.map(x=>x.d.ingredient+"|"+x.d.group)).size!==1)return null;
  return best.find(x=>compactComboKey(x.d.name)===x.k)?.d||best[0].d;
 }
+// Normalize only input notation; preserve actual dose ratios and product variants.
+function normalizeRxEntry(raw){
+ let line=String(raw).replace(/[＋／＆]/g,c=>({"＋":"+","／":"/","＆":"&"}[c])).trim();
+ line=line.replace(/(?:[+/&]\s*){2,}(?=[a-z\u0600-\u06ff])/gi,"+").replace(/\s*[+/&]+\s*$/,"");
+ return line;
+}
+function attachedStrength(line){
+ const m=String(line).match(/^(.+?)(\d+(?:[.,]\d+)?\s*(?:mg|mcg|ug|g|ml|iu|units?|ملجم|ملغ|مجم|مل)\b.*)$/i);
+ if(!m||/\s$/.test(m[1])||!/[a-z\u0600-\u06ff]$/i.test(m[1]))return line;
+ const name=m[1].trim(),exact=candidateFor(aliasArabic(name));
+ if(exact.length&&exact.some(d=>[d.name,d.ingredient].some(n=>norm(n)===norm(aliasArabic(name)))))return name+" "+m[2];
+ return line;
+}
 function prescriptionLines(raw){
  const entries=String(raw||"").split(/\r?\n|;|,(?!\d|\s*\d+(?:\.\d+)?\s*(?:ml|tablets?|tabs?|capsules?|caps?)\b)/i).map(x=>x.trim()).filter(Boolean);
- return entries.flatMap(line=>{
-  if(line.includes("|")||!(/[+/&]|\s+and\s+/i.test(line)))return [line];
+ return entries.flatMap(rawLine=>{
+  const line=normalizeRxEntry(rawLine);
+  if(line.includes("|")){
+   // Split independently structured dose entries only at explicit medication boundaries.
+   const typed=line.split(/\s*[+/&]\s*(?=[a-z\u0600-\u06ff][^|+/&]*\|)/i);
+   if(typed.length>1&&typed.every(t=>t.split("|").length===2&&t.split("|")[0].trim()&&t.split("|")[1].trim()))return typed.map(t=>t.trim());
+   return [line];
+  }
+  if(!(/[+/&]|\s+and\s+/i.test(line)))return [attachedStrength(line)];
   const parts=line.split(/\s*[+/&]\s*(?=[a-z\u0600-\u06ff])|\s+and\s+(?=[a-z\u0600-\u06ff])/i);
   if(parts.length<2||parts.some(t=>/^(?:day|night|hour|hr|week|month|mg|ml|mcg|g|iu|units?|tablets?|tabs?|capsules?|caps?|oral|po|iv|im|sc|prn|bid|tid|qid|morning|evening|bedtime|with|without)\b/i.test(t.trim())))return [line];
   const rows=[];
@@ -1037,7 +1057,10 @@ function prescriptionLines(raw){
     const fixedAlias=/^(?:amoxicillin\s*\+\s*clavulanic acid|budesonide\s*\+\s*formoterol|salbutamol\s*\+\s*ipratropium|(?:panadol|paracetamol)\s*\+\s*caffeine)(?=$|\s)/i.test(candidate)&&j===i+2;
     if(!match.fuzzy&&match.items.length===1&&components(match.items[0]).length>1&&(fixedAlias||compactComboMatch(candidate))){merged={j,candidate};break;}
    }
-   if(merged){rows.push(merged.candidate);i=merged.j;}else{rows.push(parts[i].trim());i++;}
+   if(merged){rows.push(merged.candidate);i=merged.j;}else{let t=attachedStrength(parts[i].trim());
+    // A slash followed by a lone strength after an exact drug name is ambiguous
+    // formatting, not an additional medicine. Retain the slash for dose review.
+    rows.push(t);i++;}
   }
   if(rows.length===1)return [line];
   const identified=rows.filter(t=>{const m=prescriptionMatches(t);return !m.fuzzy&&m.items.length===1||m.items.length>0&&(/^gaviscon\b|^ketoconazole\b|^chloramphenicol\b/i.test(t)||candidateFor(t).length>0);});
@@ -1106,7 +1129,10 @@ function safeProductSuffix(line,items){
  if(/^(?:\d+(?:[.,]\d+)?\s*(?:mg|mcg|ug|g|ml|iu|u\b|units?|%|ملغ|ملجم|مجم|مل)\b|\d+(?:[.,]\d+)?\s*%|(?:once|twice|thrice|daily|weekly|bid|tid|qid|prn|every|at night|as needed|oral|po|iv|im|sc|subcutaneous|inhaler|inhalation|tablet|tablets|capsule|capsules|syrup|suspension|solution|injection|ampoule|ampoules|vial|pen|kwikpen|flexpen|prefilled|suppository|drops)\b)/i.test(tail))return true;
  return false;
 }
-function prescriptionMatches(line){line=aliasArabic(String(line).split("|")[0].trim());
+function prescriptionMatches(line){line=attachedStrength(aliasArabic(normalizeRxEntry(String(line).split("|")[0].trim())));
+ const slashStrength=line.match(/^(.+?)\s*\/\s*(\d+(?:[.,]\d+)?\s*(?:mg|mcg|ug|g|ml|iu|units?)\b)$/i);
+ if(slashStrength){const n=slashStrength[1].trim(),m=candidateFor(n);if(m.length===1&&[m[0].name,m[0].ingredient].some(x=>norm(x)===norm(n)))line=n+" "+slashStrength[2];}
+
  const compactKnown=compactComboMatch(line);if(compactKnown)return {items:[compactKnown],fuzzy:!!compactKnown.localReference};
  const comboAliases=[[/^amoxicillin\s*[+/&]\s*clavulanic acid(?=$|\s)/i,"Amoxicillin + Clavulanic acid"],[/^budesonide\s*[+/&]\s*formoterol(?=$|\s)/i,"Budesonide + Formoterol"],[/^salbutamol\s*[+/&]\s*ipratropium(?=$|\s)/i,"Salbutamol + Ipratropium"],[/^panadol\s*\+\s*caffeine(?=$|\s)/i,"Panadol Extra"],[/^paracetamol\s*[+/&]\s*caffeine(?=$|\s)/i,"Paracetamol + Caffeine"]];
  for(const [pattern,name] of comboAliases){if(pattern.test(line)){const d=catalog.find(x=>x.name===name);const suffix=line.replace(pattern,"").trim();if(d&&(!suffix||safeProductSuffix(name+" "+suffix,[d])||/^\d+(?:\.\d+)?\s*(?:mg|mcg)?\s*\/\s*\d+(?:\.\d+)?\s*(?:mg|mcg)\s*$/i.test(suffix)))return {items:[d],fuzzy:false};}}
