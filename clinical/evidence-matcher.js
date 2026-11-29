@@ -48,6 +48,7 @@ function withLocalCoverage(hits,alerts=[]){
  const known=new Set(alerts.flatMap(a=>[a.title,...(a.affectedTitles||[])]).map(pairKey).filter(Boolean));
  return hits.map(h=>({...h,localMatch:h.products.some(p=>known.has(pairKey(p)))})).sort((a,b)=>Number(a.localMatch)-Number(b.localMatch)||a.key.localeCompare(b.key));
 }
+function hasAvoidanceSignal(h){return Object.keys(h.labels||{}).some(k=>k==="avoid_drug_exposure"||k==="contraindication");}
 function render(out,all,alerts=[]){
  const e=(tag,t,cls)=>{const n=document.createElement(tag);if(t!==undefined)n.textContent=t;if(cls)n.className=cls;return n;};
  const panel=e("details",undefined,"meta"),summary=e("summary","Additional label evidence — loading…");
@@ -55,12 +56,15 @@ function render(out,all,alerts=[]){
  const body=e("div");panel.append(body);out.append(panel);
  load().then(db=>{
  if(!panel.isConnected)return;
- const m=match(db,all),hits=withLocalCoverage(m.hits,alerts),uncovered=hits.filter(h=>!h.localMatch);
+ const m=match(db,all),hits=withLocalCoverage(m.hits,alerts),uncovered=hits.filter(h=>!h.localMatch).sort((a,b)=>Number(hasAvoidanceSignal(b))-Number(hasAvoidanceSignal(a)));
  summary.textContent="Additional label evidence — "+m.hits.length+" candidate pair(s)"+(uncovered.length?" · "+uncovered.length+" not matched to a local pair alert":"");
  if(uncovered.length){
   const notice=e("div",undefined,"notice");notice.setAttribute("role","status");
-  notice.append(e("strong","Review additional evidence — clinical significance not confirmed"),e("p",uncovered.map(h=>h.ingredients.join(" + ")).join("; ")),e("p","These pairs have research-label matches but no exact local pair alert. Some findings may be benign, contextual or extraction errors. Review the original label; do not infer an interaction or severity from the number of records."));
-  const b=e("button","Open evidence details","secondary");b.type="button";b.onclick=()=>{panel.open=true;panel.scrollIntoView({block:"nearest"});};notice.append(b);out.insertBefore(notice,panel);
+  const empty=out.querySelector(".noAlertsResult"),flagged=uncovered.filter(hasAvoidanceSignal);
+  notice.append(e("strong",empty?"No matched local alerts — additional evidence requires review":"Review additional evidence — clinical significance not confirmed"),e("p",uncovered.length+" research candidate pair(s): "+uncovered.slice(0,3).map(h=>h.ingredients.join(" + ")).join("; ")+(uncovered.length>3?" · more in details":"")),e("p","These matches are not confirmed clinical interactions or severity ratings. Review the original label and use a validated reference."));
+  if(flagged.length)notice.append(e("p",flagged.length+" candidate(s) have an avoidance/contraindication research label — prioritize source verification; not a clinical determination."));
+  const b=e("button","Open evidence details","secondary");b.type="button";b.onclick=()=>{panel.open=true;panel.scrollIntoView({block:"nearest"});};notice.append(b);
+  if(empty){out.insertBefore(notice,empty);empty.remove();}else out.insertBefore(notice,panel);
  }
  if(m.missing.length||m.unresolved.length)summary.textContent+=" · coverage incomplete";
  body.append(e("p",db.pair_count.toLocaleString()+" indexed chemical pairs · "+(db.rows-db.skipped).toLocaleString()+" indexed evidence records. "+m.examined+" cross-product ingredient comparisons made."));
@@ -72,6 +76,6 @@ function render(out,all,alerts=[]){
  const lic=e("a","CC BY 4.0");lic.href="https://creativecommons.org/licenses/by/4.0/";lic.target="_blank";lic.rel="noopener noreferrer";body.append(lic);
  }).catch(()=>{if(panel.isConnected){summary.textContent="Additional label evidence — unavailable";body.replaceChildren(e("p","External dataset unavailable. Only the existing local rules were checked; no additional evidence clearance."));}});
 }
-const api={norm,identity,validate,match,withLocalCoverage,load,render};
+const api={norm,identity,validate,match,withLocalCoverage,hasAvoidanceSignal,load,render};
 if(typeof module==="object"&&module.exports)module.exports=api;else{root.rxguardEvidence=api;load().catch(()=>{});}
 })(typeof globalThis!=="undefined"?globalThis:this);
