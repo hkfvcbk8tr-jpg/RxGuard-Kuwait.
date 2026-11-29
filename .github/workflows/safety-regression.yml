@@ -16,3 +16,5 @@ jobs:
       - run: node tests/safety-regression.cjs
 
       - run: node tests/official-references.cjs
+
+      - run: node tests/evidence-matcher.cjs
